@@ -72,11 +72,16 @@ type Setup struct {
 	MaxPlayers int             `json:"maxPlayers"`
 	Presets    []random.Preset `json:"presets"` // random layouts
 	Grounds    []string        `json:"grounds"` // biomes a player's area can get in a random layout
+	// Undergrounds of a random layout, and the grounds and reliefs of the underground for the painter
+	Undergrounds []random.Preset `json:"undergrounds"`
+	UnderReliefs []string        `json:"underReliefs"`
+	UnderBiome   string          `json:"underBiome"`
 }
 
 func (a *App) Setup() Setup {
 	info := Setup{Folder: a.game, Maps: []string{}, Biomes: biome.All, Sizes: layout.Sizes, MaxPlayers: layout.MaxPlayers,
-		Presets: random.Presets, Grounds: random.Grounds}
+		Presets: random.Presets, Grounds: random.Grounds, Undergrounds: random.Undergrounds, UnderReliefs: layout.UnderReliefs,
+		UnderBiome: layout.UnderBiome}
 	if a.game != "" {
 		maps, _ := filepath.Glob(filepath.Join(a.game, "Maps", "*.h5m"))
 		sort.Strings(maps)
@@ -110,6 +115,8 @@ type MapView struct {
 	Objects  []generate.Object `json:"objects"`  // mines, treasures, artifacts, monsters of a preview
 	Decor    []byte            `json:"decor"`    // size x size: 1 tile blocked by a decoration, 2 ground cover
 	Warnings []string          `json:"warnings"` // content that could not be placed
+	// Under is the underground's terrain (and decorations), nil for none; the objects on it have floor 1
+	Under *MapView `json:"under,omitempty"`
 }
 
 // viewOf summarizes a terrain per vertex (row = y, bottom to top): Dominant is the index of the last layer
@@ -148,7 +155,18 @@ func viewOf(t *terrain.Terrain) *MapView {
 	return view
 }
 
-// LoadMap reads a map's ground terrain.
+// underView is viewOf for an underground, its heights from 16 up (18 on the cave floor, 36 on the rock) x 12.
+func underView(t *terrain.Terrain) *MapView {
+	v := viewOf(t)
+	for i, h := range t.Height {
+		if i < len(v.Height) {
+			v.Height[i] = byte(min(max((h-16)*12, 0), 255))
+		}
+	}
+	return v
+}
+
+// LoadMap reads a map's ground terrain, and its underground's.
 func (a *App) LoadMap(path string) (*MapView, error) {
 	archive, err := h5m.Open(path)
 	if err != nil {
@@ -164,6 +182,11 @@ func (a *App) LoadMap(path string) (*MapView, error) {
 	}
 	view := viewOf(t)
 	view.Path, view.Folder = path, archive.Folder
+	if data, err := archive.Read("UndergroundTerrain.bin"); err == nil {
+		if u, err := terrain.Parse(data); err == nil {
+			view.Under = underView(u)
+		}
+	}
 	return view, nil
 }
 
@@ -181,13 +204,21 @@ func (a *App) Preview(l *layout.Layout) (*MapView, error) {
 	}
 	view.Objects, view.Warnings = res.Objects, res.Warnings
 	view.Decor = make([]byte, l.Size*l.Size)
+	if res.Under != nil {
+		view.Under = underView(res.Under)
+		view.Under.Decor = make([]byte, l.Size*l.Size)
+	}
 	for _, d := range res.Decor {
+		decor := view.Decor
+		if d.Floor == layout.Underground {
+			decor = view.Under.Decor
+		}
 		blocked, _ := d.Tiles()
 		for _, t := range blocked {
-			view.Decor[t[1]*l.Size+t[0]] = 1
+			decor[t[1]*l.Size+t[0]] = 1
 		}
-		if x, y := int(d.X), int(d.Y); len(blocked) == 0 && x >= 0 && y >= 0 && x < l.Size && y < l.Size && view.Decor[y*l.Size+x] == 0 {
-			view.Decor[y*l.Size+x] = 2
+		if x, y := int(d.X), int(d.Y); len(blocked) == 0 && x >= 0 && y >= 0 && x < l.Size && y < l.Size && decor[y*l.Size+x] == 0 {
+			decor[y*l.Size+x] = 2
 		}
 	}
 	return view, nil

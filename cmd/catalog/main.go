@@ -80,6 +80,8 @@ var fixed = []struct{ key, file, typ string }{
 	{"bank_dragon_utopia", "MapObjects/Dragon_Utopia.(AdvMapBuildingShared).xdb", "AdvMapBuilding"},
 	{"shipyard", "MapObjects/Shipyard.(AdvMapShipyardShared).xdb", "AdvMapShipyard"},
 	{"building_lighthouse", "MapObjects/Lighthouse.(AdvMapBuildingShared).xdb", "AdvMapBuilding"},
+	{"gate_in", "MapObjects/Subterranean_Gate_In.(AdvMapBuildingShared).xdb", "AdvMapBuilding"},
+	{"gate_out", "MapObjects/Subterranean_Gate_Out.(AdvMapBuildingShared).xdb", "AdvMapBuilding"},
 	{"water_sea_chest", "MapObjects/Sea_Chest.(AdvMapTreasureShared).xdb", "AdvMapTreasure"},
 	{"water_footman_wreck", "MapObjects/Water/Shipwrecks_2/FootmanWreck.xdb", "AdvMapTreasure"},
 	{"water_peasant_wreck", "MapObjects/Water/Shipwrecks_2/PeasantWreck.xdb", "AdvMapTreasure"},
@@ -123,6 +125,19 @@ var decorFolders = map[string]string{
 	"water":      "water", // rocks in the sea (not a biome: placed on water tiles)
 }
 var skipped = map[string]bool{"combat_arena": true, "bridges": true, "lakes": true, "rays": true, "ice": true}
+
+// natural tells whether a subterranean decoration is part of the cave (stalagmites, mushrooms, rock columns,
+// crystals, craters) and not of a dwarven hall (walls, rails, bridges, torches, doors, planks), which only
+// make sense where a mapmaker builds the hall.
+func natural(parts []string) bool {
+	switch parts[2] {
+	case "stoloktites", "mushrooms", "craters":
+		return true
+	case "columns":
+		return !strings.HasPrefix(parts[len(parts)-1], "dwarf_")
+	}
+	return strings.HasPrefix(parts[2], "crystal")
+}
 
 const minUses = 8 // decorations used fewer times on the game's maps are left out
 
@@ -247,7 +262,7 @@ func main() {
 			if n < minUses || len(parts) < 3 || parts[0] != "mapobjects" || parts[1] != folder {
 				continue
 			}
-			if len(parts) > 3 && skipped[parts[2]] {
+			if len(parts) > 3 && skipped[parts[2]] || folder == "subterra" && !natural(parts) {
 				continue
 			}
 			pf, ok := files[path]

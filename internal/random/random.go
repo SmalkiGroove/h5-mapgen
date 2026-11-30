@@ -37,6 +37,16 @@ type Options struct {
 	Players int      `json:"players"`
 	Seed    int64    `json:"seed"`
 	Biomes  []string `json:"biomes,omitempty"` // per player, "" or missing for a random one
+	// Underground is one of Undergrounds ("" for none)
+	Underground string `json:"underground,omitempty"`
+}
+
+// Undergrounds of the random layouts: none; tunnels from a gate near each player to a cavern in the
+// middle; caverns, larger, with tunnels between neighbours too and side caves (the user's choice).
+var Undergrounds = []Preset{
+	{"none", "None", "No underground."},
+	{"tunnels", "Tunnels", "A gate near each player, tunnels down to a cavern in the middle."},
+	{"caverns", "Caverns", "Wider tunnels to a large cavern, between neighbours too, with side caves."},
 }
 
 // surface lists the biomes a player's area gets at random (the subterranean ground is left out, and so is
@@ -66,11 +76,14 @@ const (
 	centreMax  = 18.0
 	smallReach = 10.0
 	smallGap   = 2.0 // cells of strait between a player's island and the small ones (cell borders wander up to 0.9 cell)
+	// Underground: tiles from a start to its gate, at least and at most (within the flat ground around it)
+	gateMin = 12.0
+	gateMax = 18.0
 )
 
-// Generate makes a random layout. It is checked by expanding its terrain (without content): a geometry
-// that leaves a town in water or players cut apart (on Islands: two players on one island, or one
-// without a shipyard) is replaced by the next one of the seed.
+// Generate makes a random layout. It is checked by expanding its terrain (without content but the gates): a
+// geometry that leaves a town in water or players cut apart (on Islands: two players on one island, or one
+// without a shipyard), or a gate with no room, is replaced by the next one of the seed.
 func Generate(o Options) (*layout.Layout, error) {
 	preset := -1
 	for i, p := range Presets {
@@ -83,6 +96,9 @@ func Generate(o Options) (*layout.Layout, error) {
 		return nil, fmt.Errorf("unknown preset %q", o.Preset)
 	case o.Players < 2 || o.Players > layout.MaxPlayers:
 		return nil, fmt.Errorf("%d players is out of 2..%d", o.Players, layout.MaxPlayers)
+	}
+	if !slices.ContainsFunc(Undergrounds, func(u Preset) bool { return u.ID == o.Underground }) && o.Underground != "" {
+		return nil, fmt.Errorf("unknown underground %q", o.Underground)
 	}
 	for k, b := range o.Biomes {
 		if b != "" && !slices.Contains(Grounds, b) {
@@ -99,9 +115,25 @@ func Generate(o Options) (*layout.Layout, error) {
 		test.Mines, test.Treasures, test.Stats, test.Buildings = layout.AmountNone, layout.AmountNone, layout.AmountNone, layout.AmountNone
 		test.Dwellings, test.Banks, test.Guards, test.Obstacles = layout.AmountNone, layout.AmountNone, layout.AmountNone, layout.AmountNone
 		test.Objects = nil
+		for _, u := range l.Objects {
+			if u.Kind == layout.Gate {
+				test.Objects = append(test.Objects, u)
+			}
+		}
 		res, err := generate.Generate(&test)
 		if err == nil {
 			err = playable(res, Presets[preset].ID == "islands")
+		}
+		if err == nil && len(test.Objects) > 0 {
+			gates := 0
+			for _, o := range res.Objects {
+				if o.Key == "gate_in" {
+					gates++
+				}
+			}
+			if gates < len(test.Objects) {
+				err = fmt.Errorf("%d subterranean gates of %d placed: %v", gates, len(test.Objects), res.Warnings)
+			}
 		}
 		if err != nil {
 			last = err
@@ -292,7 +324,114 @@ func build(o Options, p Preset, geoSeed int64) *layout.Layout {
 			l.Relief[i] = relief
 		}
 	}
+	if o.Underground != "" && o.Underground != "none" {
+		underground(l, o, rnd, a0, sector, rs, startClear, islandR, p.ID == "islands")
+	}
 	return l
+}
+
+// underground digs the caves of a random layout, the same for every player: a gate on the way from each
+// start to the centre, inside the flat ground around the start (on its island for Islands), a cave around
+// it, a tunnel from it to a cavern in the middle; Caverns widens all of them, adds tunnels between
+// neighbouring players' gates and side caves along them. Caves no gate reaches are filled back.
+func underground(l *layout.Layout, o Options, rnd *rand.Rand, a0, sector, rs, startClear, islandR float64, islands bool) {
+	g, n := o.Grid, o.Players
+	cell := 2 / float64(g)
+	half := float64(o.Size) / 2
+	gd := math.Max(gateMin/half, math.Min(gateMax/half, 0.9*startClear)) // gate from the start
+	if islands {
+		gd = math.Min(gd, math.Max(0, islandR-cell))
+	}
+	a := rs - gd // the gate, in folded coordinates (a, 0)
+	caverns := o.Underground == "caverns"
+	tunnel, gateR, middle := 0.6*cell, 1.2*cell, math.Max(1.5*cell, 0.12)
+	if caverns {
+		tunnel, gateR, middle = 0.9*cell, 1.6*cell, math.Max(2*cell, 0.17)
+	}
+	// the midpoint between two neighbouring gates, on the border of the sectors
+	m := a * math.Cos(sector/2)
+	mu, mv := m*math.Cos(sector/2), m*math.Sin(sector/2)
+	segment := func(u, v, x0, y0, x1, y1 float64) float64 { // distance from (u, v) to a segment
+		dx, dy := x1-x0, y1-y0
+		t := math.Max(0, math.Min(1, ((u-x0)*dx+(v-y0)*dy)/(dx*dx+dy*dy+1e-12)))
+		return math.Hypot(u-x0-t*dx, v-y0-t*dy)
+	}
+	wobble, sides, pillars := newField(rnd), newField(rnd), newField(rnd)
+	pillarAt := make([]bool, g*g) // Caverns: rock left standing inside the large caves
+	l.Under = layout.NewUnder(g)
+	var gates []int
+	for cy := 0; cy < g; cy++ {
+		for cx := 0; cx < g; cx++ {
+			px, py := (float64(cx)+0.5)*cell-1, (float64(cy)+0.5)*cell-1
+			geo := locate(px, py, a0, sector, n, rs)
+			wob := 1 + 0.3*(wobble.fbm(geo.u*3, geo.v*3)-0.5)
+			d := math.Min(segment(geo.u, geo.v, a, 0, 0, 0)-tunnel*wob, math.Hypot(geo.u-a, geo.v)-gateR*wob)
+			d = math.Min(d, geo.r-middle*wob)
+			if caverns && n > 2 {
+				d = math.Min(d, segment(geo.u, geo.v, a, 0, mu, mv)-tunnel*wob)
+			}
+			if d < 0 || caverns && d < 1.2*cell && sides.fbm(geo.u*3.5, geo.v*3.5) > 0.62 {
+				l.Under.Relief[cy*g+cx] = layout.Cave
+			}
+			pillarAt[cy*g+cx] = caverns && math.Hypot(geo.u-a, geo.v) > gateR && pillars.fbm(geo.u*4, geo.v*4) > 0.64
+		}
+	}
+	// a gate per player, on the line from its start to the centre, and the tunnels traced cell by cell so
+	// that their cells always share a side (a diagonal tunnel drawn by distance only touches at corners)
+	cellAt := func(x, y float64) int { return min(g-1, max(0, int(y)))*g + min(g-1, max(0, int(x))) }
+	dig := func(ax, ay, bx, by float64) {
+		prev := cellAt(ax, ay)
+		steps := int(math.Hypot(bx-ax, by-ay)*10) + 1
+		for s := 0; s <= steps; s++ {
+			t := float64(s) / float64(steps)
+			i := cellAt(ax+t*(bx-ax), ay+t*(by-ay))
+			if i%g != prev%g && i/g != prev/g {
+				l.Under.Relief[prev/g*g+i%g] = layout.Cave // the corner step through a side
+			}
+			l.Under.Relief[i], prev = layout.Cave, i
+		}
+	}
+	for i, p := range pillarAt {
+		if p {
+			l.Under.Relief[i] = layout.Rock
+		}
+	}
+	var gx, gy []float64
+	for k := 0; k < n; k++ {
+		ang := a0 + float64(k)*sector
+		x, y := float64(g)/2*(1+a*math.Cos(ang)), float64(g)/2*(1+a*math.Sin(ang))
+		l.Objects = append(l.Objects, layout.Object{Kind: layout.Gate, X: x, Y: y})
+		gates = append(gates, cellAt(x, y))
+		gx, gy = append(gx, x), append(gy, y)
+		dig(x, y, float64(g)/2, float64(g)/2)
+	}
+	if caverns && n > 2 {
+		for k := 0; k < n; k++ {
+			dig(gx[k], gy[k], gx[(k+1)%n], gy[(k+1)%n])
+		}
+	}
+	// fill back the caves no gate reaches (4-connected cells)
+	reached := make([]bool, g*g)
+	queue := gates
+	for _, i := range gates {
+		reached[i] = true
+	}
+	for q := 0; q < len(queue); q++ {
+		x, y := queue[q]%g, queue[q]/g
+		for _, d := range [4][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
+			if xx, yy := x+d[0], y+d[1]; xx >= 0 && yy >= 0 && xx < g && yy < g {
+				if j := yy*g + xx; !reached[j] && l.Under.Relief[j] == layout.Cave {
+					reached[j] = true
+					queue = append(queue, j)
+				}
+			}
+		}
+	}
+	for i, r := range reached {
+		if !r {
+			l.Under.Relief[i] = layout.Rock
+		}
+	}
 }
 
 // locate places a point (centre 0, edges ±1) in the sectors of n players whose first start is at angle a0

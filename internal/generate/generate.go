@@ -28,7 +28,8 @@ var TownEntrance = [2]int{1, -5}
 // Result is a generated map: its ground terrain and objects.
 type Result struct {
 	Terrain *terrain.Terrain
-	Tiles   []string // tile hrefs used by the terrain, for the tiles list of map.xdb
+	Under   *terrain.Terrain // the underground (nil for none); objects on it have Floor 1
+	Tiles   []string         // tile hrefs used by the terrain, for the tiles list of map.xdb
 	Towns   []Town
 	Roads   []bool   // road tiles, size x size, row = y (nil without roads)
 	Paths   []bool   // dirt path tiles from the buildings to the roads, size x size
@@ -119,46 +120,30 @@ func Generate(l *layout.Layout) (*Result, error) {
 	}
 
 	// Biome masks, most used first: the first one covers all the land
-	masks := map[string][]float64{}
-	var order []string
-	for i, c := range cellOf {
-		id := l.Biomes[c]
-		if masks[id] == nil {
-			masks[id] = make([]float64, n*n)
-			order = append(order, id)
-		}
-		masks[id][i] = 1
-	}
-	coverage := func(id string) (s float64) {
-		for _, v := range masks[id] {
-			s += v
-		}
-		return
-	}
-	sort.SliceStable(order, func(i, j int) bool { return coverage(order[i]) > coverage(order[j]) })
-	for _, id := range order {
-		masks[id] = blur(masks[id], n, borderBlur, 2)
-	}
+	masks, order := biomeMasks(l.Biomes, cellOf, n)
 
-	used := map[string]bool{}
+	used := map[string]bool{} // the tiles of both floors, for the tiles list of map.xdb
 	var tiles []string
-	addLayer := func(tile string, weight func(i int) float64) {
-		layer := terrain.NewLayer(biome.Href(tile), size)
-		any := false
-		for i := range layer.Weights.Data {
-			w := byte(math.Round(255 * math.Max(0, math.Min(1, weight(i)))))
-			layer.Weights.Data[i] = w
-			any = any || w > 0
-		}
-		if !any {
-			return
-		}
-		ter.Layers = append(ter.Layers, layer)
-		if href := biome.Href(tile); !used[href] {
-			used[href] = true
-			tiles = append(tiles, href)
+	paint := func(ter *terrain.Terrain) func(tile string, weight func(i int) float64) {
+		return func(tile string, weight func(i int) float64) {
+			layer := terrain.NewLayer(biome.Href(tile), size)
+			any := false
+			for i := range layer.Weights.Data {
+				w := byte(math.Round(255 * math.Max(0, math.Min(1, weight(i)))))
+				layer.Weights.Data[i] = w
+				any = any || w > 0
+			}
+			if !any {
+				return
+			}
+			ter.Layers = append(ter.Layers, layer)
+			if href := biome.Href(tile); !used[href] {
+				used[href] = true
+				tiles = append(tiles, href)
+			}
 		}
 	}
+	addLayer := paint(ter)
 	// Water: the seabed alone under it, fading over about two tiles of beach. The game draws a texture of
 	// higher priority over lower ones wherever it has weight (Sand/River-bed has 27, below most grounds),
 	// so the land textures get none on the water.
@@ -179,27 +164,7 @@ func Generate(l *layout.Layout) (*Result, error) {
 	for i := range dry {
 		dry[i] = 1 - bed[i]
 	}
-	for k, id := range order {
-		b, _ := biome.ByID(id)
-		mask := masks[id]
-		if k == 0 {
-			addLayer(b.Base, func(i int) float64 { return dry[i] })
-		} else {
-			addLayer(b.Base, func(i int) float64 { return mask[i] * dry[i] })
-		}
-	}
-	for _, id := range order {
-		b, _ := biome.ByID(id)
-		mask := masks[id]
-		for a, tile := range b.Accents {
-			field := seed + noise(100+a)
-			addLayer(tile, func(i int) float64 {
-				x, y := float64(i%n), float64(i/n)
-				v := field.fbm(x/accentScale, y/accentScale, 3)
-				return mask[i] * smoothstep(accentCover, accentCover+0.08, v) * dry[i]
-			})
-		}
-	}
+	paintBiomes(addLayer, masks, order, n, dry, seed)
 	if anyWater {
 		addLayer(biome.SeaBed, func(i int) float64 { return bed[i] })
 		// deep water away from the coasts: a darker bed (the user's choice, with reflective water)
@@ -300,7 +265,13 @@ func Generate(l *layout.Layout) (*Result, error) {
 			keep[i] = keep[i] || on
 		}
 	}
-	objects, decor, paths, contentWarnings := placeContent(l, size, cellOf, towns, walk, roads, keep, lvl, ramp, rnd, seed+6)
+	// The underground: its terrain, and its cave floor where the content goes too
+	var under *terrain.Terrain
+	var underWalk []bool
+	if l.Under != nil {
+		under, underWalk = undergroundTerrain(l, cellOf, rnd, seed, paint)
+	}
+	objects, decor, paths, contentWarnings := placeContent(l, size, cellOf, towns, walk, roads, keep, lvl, ramp, underWalk, rnd, seed+6)
 	warnings = append(warnings, contentWarnings...)
 
 	// Dirt paths from the buildings to the roads, painted like the roads but leaving the corners of road
@@ -325,6 +296,64 @@ func Generate(l *layout.Layout) (*Result, error) {
 		return math.Max(full[i], fringe[i]*0.4) * (1 - water[i])
 	})
 
-	return &Result{Terrain: ter, Tiles: tiles, Towns: towns, Roads: roads, Paths: paths, Links: links, Apart: apart, Objects: objects,
+	return &Result{Terrain: ter, Under: under, Tiles: tiles, Towns: towns, Roads: roads, Paths: paths, Links: links, Apart: apart, Objects: objects,
 		Decor: decor, Warnings: warnings, Rand: rnd}, nil
+}
+
+// biomeMasks returns a mask per biome of the cells (1 inside its cells, blurred over the borders), and the
+// biomes most used first.
+func biomeMasks(cells []string, cellOf []int, n int) (map[string][]float64, []string) {
+	masks := map[string][]float64{}
+	var order []string
+	for i, c := range cellOf {
+		id := cells[c]
+		if masks[id] == nil {
+			masks[id] = make([]float64, n*n)
+			order = append(order, id)
+		}
+		masks[id][i] = 1
+	}
+	coverage := func(id string) (s float64) {
+		for _, v := range masks[id] {
+			s += v
+		}
+		return
+	}
+	sort.SliceStable(order, func(i, j int) bool { return coverage(order[i]) > coverage(order[j]) })
+	for _, id := range order {
+		masks[id] = blur(masks[id], n, borderBlur, 2)
+	}
+	return masks, order
+}
+
+// paintBiomes adds the base tile of each biome (the first one under everything) and its accent patches,
+// times dry (nil: 1 everywhere); field seeds the accent noises.
+func paintBiomes(add func(tile string, weight func(i int) float64), masks map[string][]float64, order []string, n int, dry []float64, field noise) {
+	keep := func(i int) float64 {
+		if dry == nil {
+			return 1
+		}
+		return dry[i]
+	}
+	for k, id := range order {
+		b, _ := biome.ByID(id)
+		mask := masks[id]
+		if k == 0 {
+			add(b.Base, func(i int) float64 { return keep(i) })
+		} else {
+			add(b.Base, func(i int) float64 { return mask[i] * keep(i) })
+		}
+	}
+	for _, id := range order {
+		b, _ := biome.ByID(id)
+		mask := masks[id]
+		for a, tile := range b.Accents {
+			accent := field + noise(100+a)
+			add(tile, func(i int) float64 {
+				x, y := float64(i%n), float64(i/n)
+				v := accent.fbm(x/accentScale, y/accentScale, 3)
+				return mask[i] * smoothstep(accentCover, accentCover+0.08, v) * keep(i)
+			})
+		}
+	}
 }

@@ -4,7 +4,7 @@
 	<Version>3</Version>
 	<TileX>{{SIZE}}</TileX>
 	<TileY>{{SIZE}}</TileY>
-	<HasUnderground>false</HasUnderground>
+	<HasUnderground>{{UNDER}}</HasUnderground>
 	<HasSurface>true</HasSurface>
 	<InitialFloor>0</InitialFloor>
 	{{OBJECTS}}
@@ -18,13 +18,13 @@
 		<Item href="/Lights/_(AmbientLight)/0_Default_AmbientLight.xdb#xpointer(/AmbientLight)"/>
 	</GroundAmbientLights>
 	<UndergroundAmbientLights>
-		<Item/>
+		<Item{{UNDERLIGHT}}/>
 	</UndergroundAmbientLights>
 	<ReflectiveWater>{{REFLECTIVE}}</ReflectiveWater>
 	{{TILES}}
 	<regions/>
 	<GroundTerrainFileName href="GroundTerrain.bin"/>
-	<UndergroundTerrainFileName href=""/>
+	<UndergroundTerrainFileName href="{{UNDERFILE}}"/>
 	<NameFileRef href="name.txt"/>
 	<DescriptionFileRef href="description.txt"/>
 	<moons>

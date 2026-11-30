@@ -12,7 +12,8 @@ import (
 	"h5mapgen/internal/layout"
 )
 
-// checkContent checks the placed content of a generated map.
+// checkContent checks the placed content of a generated map. Tiles of the underground are numbered after
+// those of the surface (index + size * size).
 func checkContent(t *testing.T, name string, l *layout.Layout, res *Result) {
 	t.Helper()
 	size, n := l.Size, l.Size+1
@@ -22,6 +23,14 @@ func checkContent(t *testing.T, name string, l *layout.Layout, res *Result) {
 		ramp[i] = res.Terrain.Grids[8].Data[i] != 0
 	}
 	walk := walkableTiles(size, lvl, ramp)
+	if res.Under != nil { // the cave floor: four corners on the ground level
+		ul := res.Under.Grids[7].Data
+		for i := 0; i < size*size; i++ {
+			x, y := i%size, i/size
+			walk = append(walk, ul[y*n+x] == 16 && ul[y*n+x+1] == 16 && ul[(y+1)*n+x] == 16 && ul[(y+1)*n+x+1] == 16)
+		}
+	}
+	floorOf := func(o Object) int { return o.Floor * size * size }
 	sea := make([]bool, size*size) // four corners in water
 	for i := range sea {
 		x, y := i%size, i/size
@@ -31,8 +40,8 @@ func checkContent(t *testing.T, name string, l *layout.Layout, res *Result) {
 	owner := map[int]string{} // tile -> what stands there
 	visit := map[int]bool{}
 	monster := map[int]bool{}
-	claim := func(tile [2]int, what string) {
-		i := tile[1]*size + tile[0]
+	claim := func(tile [2]int, what string, floor int) {
+		i := floor + tile[1]*size + tile[0]
 		if tile[0] < 0 || tile[1] < 0 || tile[0] >= size || tile[1] >= size {
 			t.Fatalf("%s: %s outside the map at %v", name, what, tile)
 		}
@@ -42,7 +51,7 @@ func checkContent(t *testing.T, name string, l *layout.Layout, res *Result) {
 		if !onSea && !walk[i] {
 			t.Fatalf("%s: %s on water or a cliff at %v", name, what, tile)
 		}
-		if res.Roads != nil && res.Roads[i] {
+		if res.Roads != nil && floor == 0 && res.Roads[i] {
 			t.Fatalf("%s: %s on a road at %v", name, what, tile)
 		}
 		if o, ok := owner[i]; ok {
@@ -63,15 +72,32 @@ func checkContent(t *testing.T, name string, l *layout.Layout, res *Result) {
 		}
 		onSea = o.Key != "" && catalog.Get(o.Key).Water || o.Key == "" && strings.Contains(strings.ToLower(o.Href), "/water/")
 		for _, b := range blocked {
-			claim(b, what)
+			claim(b, what, floorOf(o))
 		}
 		for _, a := range active {
-			claim(a, what)
-			visit[a[1]*size+a[0]] = true
+			claim(a, what, floorOf(o))
+			visit[floorOf(o)+a[1]*size+a[0]] = true
 			if strings.HasPrefix(o.Key, "monster_") {
-				monster[a[1]*size+a[0]] = true
+				monster[floorOf(o)+a[1]*size+a[0]] = true
 			}
 		}
+	}
+	// the gates come in pairs, the entrance on the surface and the exit underground, linked by their group
+	jump := map[int]int{}
+	ends := map[int][]int{}
+	for _, o := range res.Objects {
+		if o.Key == "gate_in" && o.Floor == 0 || o.Key == "gate_out" && o.Floor == 1 {
+			_, active := o.Tiles()
+			ends[o.Group] = append(ends[o.Group], floorOf(o)+active[0][1]*size+active[0][0])
+		} else if strings.HasPrefix(o.Key, "gate_") {
+			t.Fatalf("%s: %s on floor %d", name, o.Key, o.Floor)
+		}
+	}
+	for g, e := range ends {
+		if len(e) != 2 || g == 0 {
+			t.Fatalf("%s: gate group %d has %d gates", name, g, len(e))
+		}
+		jump[e[0]], jump[e[1]] = e[1], e[0]
 	}
 	// a boat tile is beside a walkable ramp tile: heroes board there (the coast is a cliff elsewhere)
 	berth := func(b int) bool {
@@ -105,6 +131,12 @@ func checkContent(t *testing.T, name string, l *layout.Layout, res *Result) {
 	coast := chebyshevDistance(notSea, size)
 	for _, o := range res.Objects {
 		i := int(o.Y)*size + int(o.X)
+		if o.Floor != 0 {
+			if catalog.Get(o.Key).Water {
+				t.Errorf("%s: %s underground", name, o.Key)
+			}
+			continue
+		}
 		switch {
 		case coastKinds[o.Key] > 0 && coast[i] >= openSea:
 			t.Errorf("%s: %s %d tiles off the coast", name, o.Key, coast[i])
@@ -156,19 +188,26 @@ func checkContent(t *testing.T, name string, l *layout.Layout, res *Result) {
 			}
 		}
 	}
-	// walk from the first town: free tiles and monsters (fought) are crossed, visit tiles are reached
+	// walk from the first town: free tiles and monsters (fought) are crossed, visit tiles are reached, and a
+	// gate leads to the other one
 	e := res.Towns[0].Entrance()
 	seen := map[int]bool{e[1]*size + e[0]: true}
 	queue := []int{e[1]*size + e[0]}
+	through := map[int]bool{} // the far end of a gate: the walk goes on from there
 	for q := 0; q < len(queue); q++ {
 		cur := queue[q]
-		if visit[cur] && !monster[cur] && q > 0 {
+		if j, ok := jump[cur]; ok && !seen[j] {
+			seen[j], through[j] = true, true
+			queue = append(queue, j)
+		}
+		if visit[cur] && !monster[cur] && q > 0 && !through[cur] {
 			continue // a visit tile ends the walk
 		}
+		floor := cur / (size * size) * size * size
 		for dy := -1; dy <= 1; dy++ {
 			for dx := -1; dx <= 1; dx++ {
-				x, y := cur%size+dx, cur/size+dy
-				i := y*size + x
+				x, y := (cur-floor)%size+dx, (cur-floor)/size+dy
+				i := floor + y*size + x
 				if x < 0 || y < 0 || x >= size || y >= size || seen[i] || !walk[i] && !sail[i] {
 					continue
 				}
@@ -188,8 +227,8 @@ func checkContent(t *testing.T, name string, l *layout.Layout, res *Result) {
 	for _, o := range res.Objects {
 		_, active := o.Tiles()
 		for _, a := range active {
-			if !seen[a[1]*size+a[0]] {
-				t.Errorf("%s: %s at (%v, %v) can't be reached", name, o.Key, o.X, o.Y)
+			if !seen[floorOf(o)+a[1]*size+a[0]] {
+				t.Errorf("%s: %s at (%v, %v) on floor %d can't be reached", name, o.Key, o.X, o.Y, o.Floor)
 			}
 		}
 		if o.Guards >= 0 {
@@ -199,7 +238,7 @@ func checkContent(t *testing.T, name string, l *layout.Layout, res *Result) {
 				t.Errorf("%s: the guard of %s at (%v, %v) is not beside its visit tile", name, o.Key, o.X, o.Y)
 			}
 		}
-		if building(o.Key) {
+		if building(o.Key) && o.Floor == 0 {
 			blocked, _ := o.Tiles()
 			for _, b := range append(blocked, active...) {
 				for _, town := range res.Towns {
@@ -238,7 +277,7 @@ func checkContent(t *testing.T, name string, l *layout.Layout, res *Result) {
 				}
 			}
 		}
-		if strings.HasPrefix(o.Key, "monster_") && res.Roads != nil {
+		if strings.HasPrefix(o.Key, "monster_") && res.Roads != nil && o.Floor == 0 {
 			for dy := -1; dy <= 1; dy++ {
 				for dx := -1; dx <= 1; dx++ {
 					if x, y := int(o.X)+dx, int(o.Y)+dy; res.Roads[y*size+x] {

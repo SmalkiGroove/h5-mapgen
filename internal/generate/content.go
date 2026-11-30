@@ -18,12 +18,13 @@ type Object struct {
 	Href   string  `json:"-"`   // decoration shared href
 	X      float64 `json:"x"`   // tile (fractional for some decorations)
 	Y      float64 `json:"y"`
-	Turns  int     `json:"turns"` // quarter turns counter-clockwise (objects and blocking decorations)
-	Rot    float64 `json:"-"`     // radians, for decorations that block nothing
-	Guards int     `json:"-"`     // index in Objects of the monster guarding it, -1 when unguarded
-	Player int     `json:"-"`     // a random dwelling's player, whose town's faction it takes (0: random)
-	Ship   *[2]int `json:"-"`     // a shipyard's boat tile, relative to its position
-	Group  int     `json:"-"`     // whirlpools of a group lead to one another
+	Turns  int     `json:"turns"`           // quarter turns counter-clockwise (objects and blocking decorations)
+	Rot    float64 `json:"-"`               // radians, for decorations that block nothing
+	Guards int     `json:"-"`               // index in Objects of the monster guarding it, -1 when unguarded
+	Player int     `json:"-"`               // a random dwelling's player, whose town's faction it takes (0: random)
+	Ship   *[2]int `json:"-"`               // a shipyard's boat tile, relative to its position
+	Group  int     `json:"-"`               // whirlpools of a group lead to one another, and a pair of subterranean gates
+	Floor  int     `json:"floor,omitempty"` // layout.Surface or layout.Underground
 }
 
 // Content placement (distances in tiles, walking along walkable ground).
@@ -51,10 +52,14 @@ const (
 	tVisit
 )
 
+// content works on both floors at once: its tile arrays hold the surface (rows 0 to size - 1), floorGap rows
+// of nothing, then the underground, so that walking distances, reach and connections cross the gates (jump).
 type content struct {
 	l           *layout.Layout
 	size        int
-	cellOf      []int // vertex -> layout cell
+	rows        int         // rows of the tile arrays: size without an underground
+	jump        map[int]int // visit tile of a gate -> visit tile of the gate at its other end
+	cellOf      []int       // vertex -> layout cell
 	walk        []bool
 	occ         []byte
 	keep        []bool    // must stay passable: roads, hidden routes between towns, entrances, paths to objects
@@ -87,7 +92,14 @@ type content struct {
 	warnings    []string
 }
 
-func (c *content) inside(x, y int) bool { return x >= 1 && y >= 1 && x < c.size-1 && y < c.size-1 }
+// inside tells whether (x, y) is a tile of a floor off its edge (objects keep off the edge tiles).
+func (c *content) inside(x, y int) bool {
+	ly := y
+	if y >= c.size+floorGap {
+		ly = y - c.size - floorGap
+	}
+	return x >= 1 && ly >= 1 && x < c.size-1 && ly < c.size-1 && y < c.rows
+}
 
 // footprint returns the blocked and visit tiles of a catalog object at (x, y) turned by turns.
 func footprint(o catalog.Object, x, y, turns int) (blocked, active [][2]int) {
@@ -116,6 +128,7 @@ func building(key string) bool {
 var pathed = map[string]bool{
 	"stat_war_academy": true, "stat_arena": true, "stat_school_of_magic": true, "stat_library": true,
 	"building_trading_post": true, "building_tavern": true, "building_black_market": true, "shipyard": true,
+	"gate_in": true,
 }
 
 // important tells whether a building gets a dirt path to the roads: mines, dwellings, banks and the pathed
@@ -152,7 +165,7 @@ func (c *content) fits(key string, x, y, turns, margin int) bool {
 		for dy := -objectSpace; dy <= objectSpace; dy++ {
 			for dx := -objectSpace; dx <= objectSpace; dx++ {
 				x, y := t[0]+dx, t[1]+dy
-				if x >= 0 && y >= 0 && x < c.size && y < c.size && !c.footOf[y*c.size+x] && c.occ[y*c.size+x] != tFree && c.occ[y*c.size+x] != tBlocked {
+				if c.on(x, y) && !c.footOf[y*c.size+x] && c.occ[y*c.size+x] != tFree && c.occ[y*c.size+x] != tBlocked {
 					return false // too close to another object's visit tile
 				}
 			}
@@ -236,10 +249,10 @@ func (c *content) put(key string, x, y, turns int) int {
 	return len(c.objects) - 1
 }
 
-// reach marks in seen the tiles the towns reach, and counts them. Heroes walk, and sail the seas that have a
-// shipyard.
+// reach marks in seen the tiles the towns reach, and counts them. Heroes walk, go through the gates, and
+// sail the seas that have a shipyard.
 func (c *content) reach() int {
-	n := c.size * c.size
+	n := len(c.walk)
 	if len(c.seen) != n {
 		c.seen = make([]bool, n)
 	}
@@ -252,17 +265,12 @@ func (c *content) reach() int {
 		queue = append(queue, i)
 	}
 	for q := 0; q < len(queue); q++ {
-		cx, cy := queue[q]%c.size, queue[q]/c.size
-		for _, d := range neighbours {
-			x, y := cx+d[0], cy+d[1]
-			if x < 0 || y < 0 || x >= c.size || y >= c.size {
-				continue
-			}
-			if i := y*c.size + x; !c.seen[i] && (c.walk[i] && c.occ[i] == tFree || c.boatable(i)) {
+		c.steps(queue[q], func(i int) {
+			if !c.seen[i] && (c.passable(i) || c.boatable(i)) {
 				c.seen[i] = true
 				queue = append(queue, i)
 			}
-		}
+		})
 	}
 	return len(queue)
 }
@@ -293,7 +301,7 @@ func (c *content) putReachable(key string, x, y, turns int) bool {
 		for _, a := range active {
 			ok := false
 			for _, d := range append(sides[:], corners[:]...) { // heroes step diagonally too
-				if x, y := a[0]+d[0], a[1]+d[1]; x >= 0 && y >= 0 && x < c.size && y < c.size && c.seen[y*c.size+x] {
+				if x, y := a[0]+d[0], a[1]+d[1]; c.on(x, y) && c.seen[y*c.size+x] {
 					ok = true
 				}
 			}
@@ -339,9 +347,10 @@ func (c *content) bestTurns(key string, x, y, margin int) int {
 	return best
 }
 
-// walkDistances fills dist (from each town's entrance, over walkable unblocked tiles) and near.
+// walkDistances fills dist (from each town's entrance, over walkable unblocked tiles and through the gates)
+// and near.
 func (c *content) walkDistances() {
-	n := c.size * c.size
+	n := len(c.walk)
 	c.dist = make([][]int, len(c.towns))
 	c.near = make([]int, n)
 	for k, t := range c.towns {
@@ -355,18 +364,12 @@ func (c *content) walkDistances() {
 		queue := []int{start}
 		for q := 0; q < len(queue); q++ {
 			cur := queue[q]
-			cx, cy := cur%c.size, cur/c.size
-			for _, s := range [8][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}} {
-				x, y := cx+s[0], cy+s[1]
-				if x < 0 || y < 0 || x >= c.size || y >= c.size {
-					continue
-				}
-				i := y*c.size + x
-				if c.walk[i] && c.occ[i] == tFree && d[i] == unreached {
+			c.steps(cur, func(i int) {
+				if d[i] == unreached && c.passable(i) {
 					d[i] = d[cur] + 1
 					queue = append(queue, i)
 				}
-			}
+			})
 		}
 		c.dist[k] = d
 	}
@@ -385,11 +388,29 @@ func (c *content) walkDistances() {
 // buildings to the roads, then the decorations. roads are the painted road tiles (nil without roads), keep
 // the tiles that must stay passable (roads and hidden routes between towns).
 //
-// lvl is the level of each vertex, for the sea. The towns get their ship tiles (Town.Ship) in place.
-func placeContent(l *layout.Layout, size int, cellOf []int, towns []Town, walk, roads, keep []bool, lvl []int, ramp []bool, rnd *rand.Rand, field noise) (objects, decor []Object, paths []bool, warnings []string) {
-	c := &content{l: l, size: size, cellOf: cellOf, walk: walk, occ: make([]byte, size*size), keep: append([]bool(nil), keep...),
-		roads: roads, paths: make([]bool, size*size), towns: towns, footOf: map[int]bool{}, rnd: rnd}
-	c.townDist = make([]float64, size*size)
+// lvl is the level of each vertex, for the sea. The towns get their ship tiles (Town.Ship) in place. under
+// is the walkable underground (nil for none): the objects on it come out with Floor 1.
+func placeContent(l *layout.Layout, size int, cellOf []int, towns []Town, walk, roads, keep []bool, lvl []int, ramp []bool, under []bool, rnd *rand.Rand, field noise) (objects, decor []Object, paths []bool, warnings []string) {
+	rows := size
+	if under != nil {
+		rows = 2*size + floorGap
+	}
+	total := size * rows
+	stack := func(surface []bool) []bool { // a surface array, with nothing on the other rows
+		if surface == nil {
+			return nil
+		}
+		out := make([]bool, total)
+		copy(out, surface)
+		return out
+	}
+	walkAll := stack(walk)
+	if under != nil {
+		copy(walkAll[(size+floorGap)*size:], under)
+	}
+	c := &content{l: l, size: size, rows: rows, jump: map[int]int{}, cellOf: cellOf, walk: walkAll, occ: make([]byte, total),
+		keep: stack(keep), roads: stack(roads), paths: make([]bool, total), towns: towns, footOf: map[int]bool{}, rnd: rnd}
+	c.townDist = make([]float64, total)
 	for i := range c.townDist {
 		c.townDist[i] = math.Inf(1)
 	}
@@ -416,7 +437,7 @@ func placeContent(l *layout.Layout, size int, cellOf []int, towns []Town, walk, 
 		}
 	}
 	// ramps stay free: they are the only ways up the cliffs and onto the boats
-	c.rampTile = make([]bool, size*size)
+	c.rampTile = make([]bool, total)
 	for y := 0; y < size; y++ {
 		for x := 0; x < size; x++ {
 			for _, v := range [4]int{y*(size+1) + x, y*(size+1) + x + 1, (y+1)*(size+1) + x, (y+1)*(size+1) + x + 1} {
@@ -427,6 +448,13 @@ func placeContent(l *layout.Layout, size int, cellOf []int, towns []Town, walk, 
 		}
 	}
 	c.keepDist = chebyshevDistance(c.keep, size)
+	if under != nil {
+		c.gates()
+		c.keepDist = chebyshevDistance(c.keep, size)
+		if len(c.jump) == 0 {
+			c.warnings = append(c.warnings, "the underground has no subterranean gate: heroes can't go down")
+		}
+	}
 	c.walkDistances()
 	c.land = landComponents(walk, size)
 	c.waterTiles(lvl)
@@ -467,11 +495,23 @@ func placeContent(l *layout.Layout, size int, cellOf []int, towns []Town, walk, 
 			objects[i].Guards = index[g]
 		}
 	}
-	return objects, decor, c.paths, c.warnings
+	// the underground's objects back to its coordinates
+	off := float64(size + floorGap)
+	for _, list := range [][]Object{objects, decor} {
+		for i := range list {
+			if list[i].Y >= off {
+				list[i].Y -= off
+				list[i].Floor = layout.Underground
+			}
+		}
+	}
+	return objects, decor, c.paths[:size*size], c.warnings
 }
 
-// chebyshevDistance is the distance (8 neighbours) of every tile to the nearest marked tile.
+// chebyshevDistance is the distance (8 neighbours) of every tile to the nearest marked tile, on a grid size
+// wide (and len(marked) / size high).
 func chebyshevDistance(marked []bool, size int) []int {
+	rows := len(marked) / size
 	d := make([]int, len(marked))
 	var queue []int
 	for i, m := range marked {
@@ -487,7 +527,7 @@ func chebyshevDistance(marked []bool, size int) []int {
 		for dy := -1; dy <= 1; dy++ {
 			for dx := -1; dx <= 1; dx++ {
 				x, y := cx+dx, cy+dy
-				if x >= 0 && y >= 0 && x < size && y < size && d[y*size+x] == unreached {
+				if x >= 0 && y >= 0 && x < size && y < rows && d[y*size+x] == unreached {
 					d[y*size+x] = d[cur] + 1
 					queue = append(queue, y*size+x)
 				}
@@ -524,7 +564,13 @@ func (c *content) guardLevel(o Object) int {
 func (c *content) userObjects() {
 	cs := float64(c.size) / float64(c.l.Grid)
 	for i, u := range c.l.Objects {
+		if u.Kind == layout.Gate {
+			continue // placed first (gates)
+		}
 		tx, ty := int(u.X*cs), int(u.Y*cs)
+		if u.Floor == layout.Underground {
+			ty += c.size + floorGap
+		}
 		margin := guardMargin
 		if c.guardLevel(Object{Key: u.Kind}) == 0 {
 			margin = 1
@@ -532,6 +578,9 @@ func (c *content) userObjects() {
 		placed := false
 		for r := 0; r <= int(userSearch*cs) && !placed; r++ {
 			for _, p := range ring(tx, ty, r) {
+				if !c.inside(p[0], p[1]) || c.floor(p[1]*c.size+p[0]) != u.Floor {
+					continue // on its floor
+				}
 				if u.Kind == "water_whirlpool" && c.fits(u.Kind, p[0], p[1], 0, 1) { // the brush's whirlpools lead to one another
 					c.put(u.Kind, p[0], p[1], 0)
 					c.objects[len(c.objects)-1].Group = 1
@@ -600,16 +649,17 @@ func (c *content) mines() {
 			list = append(list, want{"mine_gold", "far"}, want{"mine_abandoned", "near"})
 		}
 		for _, w := range list {
-			if !c.placeNear(k, w.key, mineBands[w.band]) {
+			if !c.placeNear(k, w.key, mineBands[w.band], w.band == "near") {
 				c.warnings = append(c.warnings, fmt.Sprintf("player %d: no room for %s", c.towns[k].Player, w.key))
 			}
 		}
 	}
 }
 
-// placeNear places an object on a tile of town k at a walking distance in band. When the band has no room
-// it reaches farther first, and comes closer only as a last resort.
-func (c *content) placeNear(k int, key string, band [2]int) bool {
+// placeNear places an object on a tile of town k at a walking distance in band, on the surface only when
+// asked (the mines a town needs first: not underground). When the band has no room it reaches farther
+// first, and comes closer only as a last resort.
+func (c *content) placeNear(k int, key string, band [2]int, surface bool) bool {
 	margin := guardMargin
 	if c.guardLevel(Object{Key: key}) == 0 {
 		margin = 1
@@ -618,7 +668,7 @@ func (c *content) placeNear(k int, key string, band [2]int) bool {
 		lo, hi := int(float64(band[0])*widen[0]), int(float64(band[1])*widen[1])
 		var tiles []int
 		for i, d := range c.dist[k] {
-			if d >= lo && d <= hi && c.near[i] == k && c.walk[i] {
+			if d >= lo && d <= hi && c.near[i] == k && c.walk[i] && (!surface || c.floor(i) == layout.Surface) {
 				tiles = append(tiles, i)
 			}
 		}
@@ -716,7 +766,7 @@ func (c *content) treasureKind(f float64) string {
 // connect keeps a path from every object's visit tile to the kept tiles (roads, routes, entrances) or to a
 // landing, and drops the objects that can't be reached. The objects of the sea are reached by boat.
 func (c *content) connect() {
-	n := c.size * c.size
+	n := len(c.walk)
 	dist := make([]int, n)
 	parent := make([]int, n)
 	var queue []int
@@ -732,7 +782,7 @@ func (c *content) connect() {
 		cx, cy := cur%c.size, cur/c.size
 		for _, s := range [8][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}} {
 			x, y := cx+s[0], cy+s[1]
-			if x < 0 || y < 0 || x >= c.size || y >= c.size {
+			if !c.on(x, y) {
 				continue
 			}
 			i := y*c.size + x
@@ -813,7 +863,7 @@ func (c *content) buildingPaths() {
 	if c.roads == nil {
 		return
 	}
-	from := make([]int, c.size*c.size)
+	from := make([]int, len(c.walk))
 	for _, o := range c.objects {
 		if o.Key == "" || !important(o.Key) {
 			continue
@@ -852,7 +902,7 @@ func (c *content) buildingPaths() {
 			cx, cy := cur%c.size, cur/c.size
 			for _, d := range [8][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}} {
 				x, y := cx+d[0], cy+d[1]
-				if x < 0 || y < 0 || x >= c.size || y >= c.size {
+				if !c.on(x, y) {
 					continue // the edge tiles are walkable (only objects keep off them)
 				}
 				if i := y*c.size + x; from[i] == -2 && passable(i) {
@@ -932,7 +982,7 @@ func (c *content) decorate(field noise) []Object {
 		return false
 	}
 	// a ring of one tile around the buildings stays clear: their models are often wider than their footprint
-	around := make([]bool, c.size*c.size)
+	around := make([]bool, len(c.walk))
 	for _, o := range c.objects {
 		if o.Key == "" || !building(o.Key) {
 			continue
@@ -941,7 +991,7 @@ func (c *content) decorate(field noise) []Object {
 		for _, t := range append(blocked, active...) {
 			for dy := -1; dy <= 1; dy++ {
 				for dx := -1; dx <= 1; dx++ {
-					if x, y := t[0]+dx, t[1]+dy; x >= 0 && y >= 0 && x < c.size && y < c.size {
+					if x, y := t[0]+dx, t[1]+dy; c.on(x, y) {
 						around[y*c.size+x] = true
 					}
 				}
@@ -965,13 +1015,14 @@ func (c *content) decorate(field noise) []Object {
 	}
 
 	var out []Object
-	order := c.rnd.Perm(c.size * c.size)
+	order := c.rnd.Perm(len(c.walk))
 	for _, i := range order {
 		x, y := i%c.size, i/c.size
 		if !free(x, y) {
 			continue
 		}
-		cl := byBiome[c.l.Biomes[c.cellOf[y*n+x]]]
+		lx, ly, f := c.local(i)
+		cl := byBiome[c.biomes(f)[c.cellOf[ly*n+lx]]]
 		if cl == nil {
 			continue
 		}

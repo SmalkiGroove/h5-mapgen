@@ -81,6 +81,7 @@
     </div>
     <label title="The ground of each player's area. Random grounds differ from the others while there are enough. The Inferno ground is never picked at random.">Grounds</label>
     <div id="grounds" class="grounds"></div>
+    <label>Underground <select id="underground"></select></label>
     <button id="random" title="A new layout from the preset, with a new seed, for the map size and grid above. The content settings are kept.">Generate layout</button>
     <div class="row">
       <button id="undo" title="Ctrl+Z">Undo</button>
@@ -106,6 +107,11 @@
   </main>
 
   <aside id="tools">
+    <h2>Floor</h2>
+    <div id="floors" class="tabs">
+      <button data-floor="0" class="on">Surface</button>
+      <button data-floor="1">Underground</button>
+    </div>
     <h2>Brush</h2>
     <div id="modes" class="tabs">
       <button data-mode="biome" class="on">Ground</button>

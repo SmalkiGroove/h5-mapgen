@@ -33,7 +33,7 @@ const (
 // far each sea tile is from the land.
 func (c *content) waterTiles(lvl []int) {
 	n := c.size + 1
-	c.sea, c.berth = make([]bool, c.size*c.size), make([]bool, c.size*c.size)
+	c.sea, c.berth = make([]bool, len(c.walk)), make([]bool, len(c.walk))
 	for y := 0; y < c.size; y++ {
 		for x := 0; x < c.size; x++ {
 			water := 0
@@ -79,8 +79,10 @@ func (c *content) worth(k, minSea int) bool {
 	return c.seaSize[k] >= minSea && (minSea < seaWorth || c.seaWide[k] && !c.seaRiver[k])
 }
 
-// components labels the 8-connected groups of marked tiles (-1 elsewhere).
+// components labels the 8-connected groups of marked tiles (-1 elsewhere), on a grid size wide (and
+// len(marked) / size high).
 func components(marked []bool, size int) []int {
+	rows := len(marked) / size
 	comp := make([]int, len(marked))
 	for i := range comp {
 		comp[i] = -1
@@ -96,7 +98,7 @@ func components(marked []bool, size int) []int {
 			cx, cy := queue[q]%size, queue[q]/size
 			for _, d := range neighbours {
 				x, y := cx+d[0], cy+d[1]
-				if x >= 0 && y >= 0 && x < size && y < size && marked[y*size+x] && comp[y*size+x] < 0 {
+				if x >= 0 && y >= 0 && x < size && y < rows && marked[y*size+x] && comp[y*size+x] < 0 {
 					comp[y*size+x] = next
 					queue = append(queue, y*size+x)
 				}
@@ -202,7 +204,7 @@ func (c *content) shipyards() {
 		}
 		var tiles []int
 		for i, d := range c.dist[k] {
-			if d >= 4 && d <= reach && c.near[i] == k && c.walk[i] {
+			if d >= 4 && d <= reach && c.near[i] == k && c.walk[i] && c.floor(i) == layout.Surface {
 				tiles = append(tiles, i)
 			}
 		}
@@ -258,7 +260,7 @@ func (c *content) boatable(i int) bool {
 // boat costs boardCost), to the tiles its heroes can't walk to. A tile reached on foot keeps its walking
 // distance. It also marks the landings: ground tiles a hero reaches from a boat (the coast ramps).
 func (c *content) seaDistances() {
-	n := c.size * c.size
+	n := len(c.walk)
 	c.landing = make([]bool, n)
 	if len(c.navigable) == 0 {
 		return
@@ -269,7 +271,7 @@ func (c *content) seaDistances() {
 		}
 		for _, d := range neighbours {
 			x, y := i%c.size+d[0], i/c.size+d[1]
-			if x < 0 || y < 0 || x >= c.size || y >= c.size {
+			if !c.on(x, y) {
 				continue
 			}
 			if c.boatable(y*c.size + x) {
@@ -292,15 +294,9 @@ func (c *content) seaDistances() {
 			if int(cur.f) > ext[cur.tile] {
 				continue
 			}
-			cx, cy := cur.tile%c.size, cur.tile/c.size
-			for _, s := range neighbours {
-				x, y := cx+s[0], cy+s[1]
-				if x < 0 || y < 0 || x >= c.size || y >= c.size {
-					continue
-				}
-				j := y*c.size + x
+			c.steps(cur.tile, func(j int) {
 				if d[j] < unreached {
-					continue // reached on foot
+					return // reached on foot
 				}
 				step := 1
 				switch {
@@ -308,15 +304,15 @@ func (c *content) seaDistances() {
 					if !c.sea[cur.tile] {
 						step += boardCost
 					}
-				case c.walk[j] && c.occ[j] == tFree:
+				case c.passable(j):
 				default:
-					continue
+					return
 				}
 				if g := ext[cur.tile] + step; g < ext[j] {
 					ext[j] = g
 					heap.Push(q, node{j, float64(g)})
 				}
-			}
+			})
 		}
 		c.dist[k] = ext
 	}

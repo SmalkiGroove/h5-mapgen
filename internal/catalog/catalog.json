@@ -240,6 +240,18 @@
    "blocked": [[0,0],[0,1],[-1,0],[-1,1],[-1,-1]],
    "active": [[0,-1]]
   },
+  "gate_in": {
+   "href": "/MapObjects/Subterranean_Gate_In.(AdvMapBuildingShared).xdb#xpointer(/AdvMapBuildingShared)",
+   "type": "AdvMapBuilding",
+   "blocked": [[0,0],[-1,0],[-1,-1],[1,-1],[1,0],[-1,1],[0,1],[1,1]],
+   "active": [[0,-1]]
+  },
+  "gate_out": {
+   "href": "/MapObjects/Subterranean_Gate_Out.(AdvMapBuildingShared).xdb#xpointer(/AdvMapBuildingShared)",
+   "type": "AdvMapBuilding",
+   "blocked": [[-1,0],[0,0],[1,0],[-1,1],[0,1],[1,1],[-1,-1],[1,-1]],
+   "active": [[0,-1]]
+  },
   "mine_abandoned": {
    "href": "/MapObjects/Abandoned_Mine.(AdvMapAbanMineShared).xdb#xpointer(/AdvMapAbanMineShared)",
    "type": "AdvMapAbanMine",
@@ -3588,52 +3600,10 @@
   ],
   "subterrain": [
    {
-    "href": "/MapObjects/Subterra/Dungeonwalls/W_Dno_Down.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "dungeonwalls",
-    "uses": 2653,
-    "blocked": null
-   },
-   {
-    "href": "/MapObjects/Subterra/Columns/Dwarf_Column.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "columns",
-    "uses": 2145,
-    "blocked": [[0,0]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Rail.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 1428,
-    "blocked": null
-   },
-   {
-    "href": "/MapObjects/Subterra/Fakel_02.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 779,
-    "blocked": [[0,0]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Lava_Road.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 479,
-    "blocked": null
-   },
-   {
     "href": "/MapObjects/Subterra/Columns/Column_5x5_06.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
     "group": "columns",
     "uses": 447,
     "blocked": [[-2,0],[-1,0],[0,0],[1,0],[-2,1],[-1,1],[0,1],[1,1],[-1,2],[0,2],[-1,-1],[0,-1],[1,-1],[2,-1],[2,0],[0,-2],[1,-2]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Dungeonwalls/WallInnerDown_01.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "dungeonwalls",
-    "uses": 411,
-    "blocked": null
-   },
-   {
-    "href": "/MapObjects/Subterra/Dungeonwalls/WallDown_01.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "dungeonwalls",
-    "uses": 407,
-    "blocked": null
    },
    {
     "href": "/MapObjects/Subterra/Stoloktites/Stologtite06.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
@@ -3648,12 +3618,6 @@
     "blocked": [[0,0],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]]
    },
    {
-    "href": "/MapObjects/Subterra/Dungeonwalls/WallCornerDown_01.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "dungeonwalls",
-    "uses": 367,
-    "blocked": null
-   },
-   {
     "href": "/MapObjects/Subterra/Stoloktites/Stologtite10.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
     "group": "stoloktites",
     "uses": 364,
@@ -3664,12 +3628,6 @@
     "group": "stoloktites",
     "uses": 359,
     "blocked": [[-1,-1],[0,-1],[1,-1],[-1,0],[0,0],[1,0],[-1,1],[0,1],[1,1],[2,0],[2,1]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Dungeonwalls/WallDown_02.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "dungeonwalls",
-    "uses": 339,
-    "blocked": null
    },
    {
     "href": "/MapObjects/Subterra/Mushrooms/Mushroom1x1_7.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
@@ -3696,12 +3654,6 @@
     "blocked": [[-2,-2],[-1,-2],[0,-2],[1,-2],[2,-2],[-2,-1],[-1,-1],[0,-1],[1,-1],[2,-1],[-2,0],[-1,0],[0,0],[1,0],[2,0],[-2,1],[-1,1],[0,1],[1,1],[2,1],[-2,2],[-1,2],[0,2],[1,2],[2,2]]
    },
    {
-    "href": "/MapObjects/Subterra/Fakel_01.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 264,
-    "blocked": [[0,0]]
-   },
-   {
     "href": "/MapObjects/Subterra/Stoloktites/Stologtite08.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
     "group": "stoloktites",
     "uses": 253,
@@ -3718,18 +3670,6 @@
     "group": "stoloktites",
     "uses": 207,
     "blocked": [[-1,-1],[0,-1],[1,-1],[-1,0],[0,0],[1,0],[-1,1],[0,1],[1,1]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Down_Bridge_Segment.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 204,
-    "blocked": [[1,0],[-1,0]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Dungeonwalls/WallDown_03.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "dungeonwalls",
-    "uses": 203,
-    "blocked": null
    },
    {
     "href": "/MapObjects/Subterra/Mushrooms/Mushroom1x1_6.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
@@ -3762,12 +3702,6 @@
     "blocked": [[-1,-2],[0,-2],[1,-2],[-2,-1],[-1,-1],[0,-1],[1,-1],[2,-1],[-2,0],[-1,0],[0,0],[1,0],[2,0],[-2,1],[-1,1],[0,1],[1,1],[2,1],[-1,2],[0,2],[1,2]]
    },
    {
-    "href": "/MapObjects/Subterra/Dungeonwalls/WallDown_04.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "dungeonwalls",
-    "uses": 173,
-    "blocked": null
-   },
-   {
     "href": "/MapObjects/Subterra/Stoloktites/Stologtite01.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
     "group": "stoloktites",
     "uses": 172,
@@ -3796,18 +3730,6 @@
     "group": "stoloktites",
     "uses": 151,
     "blocked": [[-1,-2],[0,-2],[1,-2],[-1,-1],[0,-1],[1,-1],[-1,0],[0,0],[1,0],[-1,1],[0,1],[1,1],[-1,2],[0,2],[1,2],[-2,-1],[2,-1],[-2,0],[2,0],[-2,1],[2,1]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Brick_crash_small.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 135,
-    "blocked": [[0,0]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Chain_01.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 133,
-    "blocked": [[0,0]]
    },
    {
     "href": "/MapObjects/Subterra/Columns/Column_3x3_04.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
@@ -3840,54 +3762,6 @@
     "blocked": [[-1,-2],[0,-2],[1,-2],[-1,-1],[0,-1],[1,-1],[2,-1],[-1,0],[0,0],[1,0],[2,0],[-1,1],[0,1],[1,1],[2,1],[-1,2],[0,2],[1,2],[-2,-1],[-2,0],[-2,1]]
    },
    {
-    "href": "/MapObjects/Subterra/Dungeonwalls/Zaglushka.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "dungeonwalls",
-    "uses": 110,
-    "blocked": [[0,0],[0,1]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Torch.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 108,
-    "blocked": [[0,1],[1,1]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Bridge_Segment.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 101,
-    "blocked": null
-   },
-   {
-    "href": "/MapObjects/Subterra/Rail_Wagon.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 93,
-    "blocked": [[0,0]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Dungeonwalls/Dwarf_Corne02.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "dungeonwalls",
-    "uses": 92,
-    "blocked": null
-   },
-   {
-    "href": "/MapObjects/Subterra/Lava_Road_X.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 85,
-    "blocked": [[0,0]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Loge.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 84,
-    "blocked": [[1,1],[2,1]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Brick_crash.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 81,
-    "blocked": [[1,0],[0,0],[0,1],[1,1]]
-   },
-   {
     "href": "/MapObjects/Subterra/Mushrooms/Mushroom1x1_2.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
     "group": "mushrooms",
     "uses": 81,
@@ -3906,52 +3780,10 @@
     "blocked": [[0,-2],[0,-1],[0,0],[0,1],[-1,-1],[1,-1],[2,-1],[-1,0],[1,0],[1,-2],[-1,-2],[-2,0],[-1,2],[2,0],[-1,1],[0,2],[1,1],[2,1],[-2,1]]
    },
    {
-    "href": "/MapObjects/Subterra/Dwarf_Kladka_02.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 69,
-    "blocked": [[1,0],[1,1],[0,1],[0,0],[-1,0],[-1,1]]
-   },
-   {
     "href": "/MapObjects/Subterra/Mushrooms/Mushroom2x1_4.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
     "group": "mushrooms",
     "uses": 67,
     "blocked": [[0,0],[1,0]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Wood_Crap_02.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 66,
-    "blocked": [[-2,0],[-1,0],[0,0],[1,0]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Wood_Crap_04.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 66,
-    "blocked": [[-1,0],[0,0],[1,0]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Dwarf_Kladka_03.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 64,
-    "blocked": [[1,0],[1,1],[0,1],[0,0],[-1,0],[-1,1]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Brick_big.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 63,
-    "blocked": [[1,0],[1,1],[0,0],[0,-1],[-1,0],[1,-1],[-1,1]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Wood_Crap_Coner_02.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 63,
-    "blocked": [[-2,0],[-2,1],[-2,2],[-2,3],[-1,0],[0,0],[1,0]]
-   },
-   {
-    "href": "/MapObjects/Subterra/FireColumn_Duble.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 61,
-    "blocked": [[0,0]]
    },
    {
     "href": "/MapObjects/Subterra/Mushrooms/Mushroom2x2_2.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
@@ -3966,66 +3798,6 @@
     "blocked": [[0,0],[1,0]]
    },
    {
-    "href": "/MapObjects/Subterra/FireColumn_Litle.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 52,
-    "blocked": null
-   },
-   {
-    "href": "/MapObjects/Subterra/Down_Bridge_Door.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 42,
-    "blocked": [[-1,0],[-1,-1],[1,0],[1,-1]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Kolodec.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 42,
-    "blocked": [[0,-1],[1,-1],[0,0],[1,0]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Wood_Crap_Colonna.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 41,
-    "blocked": [[-1,-1],[-1,0],[-1,1],[0,-1],[1,-1],[1,0],[1,1],[0,1]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Dwarf_Kladka_01.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 39,
-    "blocked": [[1,0],[0,0],[-1,0],[1,1],[0,1],[-1,1]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Dwarf_Tubesi_01.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 38,
-    "blocked": [[-2,1],[0,2]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Wood_Crap_03.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 38,
-    "blocked": [[-2,0],[-1,0],[0,0],[1,0]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Wood_Crap_Coner_01.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 38,
-    "blocked": [[-2,0],[-1,0],[0,0],[1,0],[2,0],[2,1]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Rail_coner_faza_invert.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 35,
-    "blocked": null
-   },
-   {
-    "href": "/MapObjects/Subterra/Fakel_03.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 34,
-    "blocked": [[0,0]]
-   },
-   {
     "href": "/MapObjects/Subterra/Mushrooms/Mushroom2x1_2.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
     "group": "mushrooms",
     "uses": 34,
@@ -4038,69 +3810,9 @@
     "blocked": [[0,0]]
    },
    {
-    "href": "/MapObjects/Subterra/Wood_Crap_01.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 31,
-    "blocked": [[-2,0],[-1,0],[0,0],[1,0],[-2,-2],[-2,-1]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Dungeonwalls/Dwarf_Corne01.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "dungeonwalls",
-    "uses": 30,
-    "blocked": [[-1,-1],[0,-1],[1,-1],[-1,0],[0,0],[1,0],[-1,1],[0,1],[1,1]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Rail_razvlika.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 30,
-    "blocked": null
-   },
-   {
-    "href": "/MapObjects/Subterra/Rail_razvilka_invert.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 29,
-    "blocked": null
-   },
-   {
-    "href": "/MapObjects/Subterra/InvisibleBox.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 28,
-    "blocked": [[0,0]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Rail_coner.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 28,
-    "blocked": null
-   },
-   {
-    "href": "/MapObjects/Subterra/Rail_coner_faza.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 27,
-    "blocked": null
-   },
-   {
-    "href": "/MapObjects/Subterra/Door.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 26,
-    "blocked": null
-   },
-   {
     "href": "/MapObjects/Subterra/Crystal01.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
     "group": "subterra",
     "uses": 24,
-    "blocked": null
-   },
-   {
-    "href": "/MapObjects/Subterra/Dungeonwalls/W_StalaktitDown_01.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "dungeonwalls",
-    "uses": 24,
-    "blocked": null
-   },
-   {
-    "href": "/MapObjects/Subterra/Dungeonwalls/W_StalaktitDown_02.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "dungeonwalls",
-    "uses": 22,
     "blocked": null
    },
    {
@@ -4108,12 +3820,6 @@
     "group": "subterra",
     "uses": 21,
     "blocked": null
-   },
-   {
-    "href": "/MapObjects/Subterra/FireColumn_Big.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 21,
-    "blocked": [[0,0]]
    },
    {
     "href": "/MapObjects/Subterra/Mushrooms/Mushroom2x2_1.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
@@ -4128,34 +3834,10 @@
     "blocked": null
    },
    {
-    "href": "/MapObjects/Subterra/Dungeonwalls/Dwarf_Wall02.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "dungeonwalls",
-    "uses": 16,
-    "blocked": [[-1,-1],[0,-1],[1,-1],[-1,0],[0,0],[1,0],[-1,1],[0,1],[1,1]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Dwarf_Tubesi_02.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 16,
-    "blocked": null
-   },
-   {
     "href": "/MapObjects/Subterra/Craters/Crater8x6_4.xdb#xpointer(/AdvMapStaticShared)",
     "group": "craters",
     "uses": 15,
     "blocked": [[-2,-2],[-1,-2],[0,-2],[1,-2],[2,-2],[3,-2],[-2,-1],[-1,-1],[0,-1],[1,-1],[2,-1],[3,-1],[-2,0],[-1,0],[0,0],[1,0],[2,0],[3,0],[-2,1],[-1,1],[0,1],[1,1],[2,1],[3,1],[-2,2],[-1,2],[0,2],[1,2],[2,2],[3,2],[-2,3],[-1,3],[0,3],[1,3],[2,3],[3,3]]
-   },
-   {
-    "href": "/MapObjects/Subterra/Chain_02.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 13,
-    "blocked": null
-   },
-   {
-    "href": "/MapObjects/Subterra/Bridge_End.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "subterra",
-    "uses": 12,
-    "blocked": null
    },
    {
     "href": "/MapObjects/Subterra/Craters/Crater4x3_1.xdb#xpointer(/AdvMapStaticShared)",
@@ -4166,12 +3848,6 @@
    {
     "href": "/MapObjects/Subterra/Crystal02.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
     "group": "subterra",
-    "uses": 8,
-    "blocked": null
-   },
-   {
-    "href": "/MapObjects/Subterra/Dungeonwalls/Dwarf_Corne04.(AdvMapStaticShared).xdb#xpointer(/AdvMapStaticShared)",
-    "group": "dungeonwalls",
     "uses": 8,
     "blocked": null
    }

@@ -9,7 +9,7 @@
 	<CustomMapGoal>false</CustomMapGoal>
 	{{TEAMS}}
 	<thumbnailImages/>
-	<HasUnderground>false</HasUnderground>
+	<HasUnderground>{{UNDER}}</HasUnderground>
 	<RandomMap>false</RandomMap>
 	<CustomGameMap>false</CustomGameMap>
 	<Version>3</Version>

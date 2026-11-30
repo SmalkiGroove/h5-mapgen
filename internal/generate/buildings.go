@@ -376,11 +376,16 @@ func (c *content) inBiome(kind buildingKind, i int) bool {
 	d, ok := c.depth[kind.biome]
 	if !ok {
 		n := c.size + 1
-		other := make([]bool, c.size*c.size)
+		other := make([]bool, len(c.walk))
 		for t := range other {
-			x, y := t%c.size, t/c.size
+			x, y, f := c.local(t)
+			if y >= c.size { // the gap between the floors
+				other[t] = true
+				continue
+			}
+			biomes := c.biomes(f)
 			for _, v := range [4]int{y*n + x, y*n + x + 1, (y+1)*n + x, (y+1)*n + x + 1} {
-				other[t] = other[t] || c.l.Biomes[c.cellOf[v]] != kind.biome
+				other[t] = other[t] || biomes[c.cellOf[v]] != kind.biome
 			}
 		}
 		d = chebyshevDistance(other, c.size)

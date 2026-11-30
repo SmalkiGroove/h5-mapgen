@@ -14,7 +14,8 @@ const RAMP_COLOR = [238, 226, 190];
 let setup = null;     // Setup from Go
 let L = null;         // current layout
 let mode = "biome";   // brush mode: biome | relief | start
-let brush = { biome: "grass", relief: "hills", start: 0, object: "mine_gold" };
+let floor = 0;        // floor shown and painted: 0 surface, 1 underground
+let brush = { biome: "grass", relief: "hills", underRelief: "cave", start: 0, object: "mine_gold" };
 let brushSize = 1;
 let undo = [], redo = [];
 let view = null;      // MapView shown in the preview (generated preview or a game map)
@@ -137,12 +138,17 @@ const OBJECT_GROUPS = [
     ["artifact_minor", "Minor artifact", "#8a6ad0", "a"], ["artifact_major", "Major artifact", "#7a4ae0", "A"],
     ["artifact_relic", "Relic", "#c040e0", "R"]]],
   ["Monsters", [1, 2, 3, 4, 5, 6, 7].map((n) => [`monster_${n}`, `Monster, level ${n}`, "#c03030", String(n)])],
+  ["Underground", [["gate", "Subterranean gate (the exit below it, on a cave)", "#b07ae8", "\u21f5"]]],
 ];
+const GATE = "gate";
+// A brush object shows on its floor; a gate on both (its entrance above, its exit below)
+const floorOf = (o) => o.floor || 0;
+const shown = (o) => o.kind === GATE || floorOf(o) === floor;
 const OBJECTS = Object.fromEntries(OBJECT_GROUPS.flatMap(([, list]) => list.map(([key, name, color, mark]) => [key, { name, color, mark }])));
-const objectCategory = (key) => key === "shipyard" ? "Shipyard" : key.startsWith("water_") ? "Sea" : key.startsWith("mine_") ? "Mine" : key.startsWith("stat_") ? "Stat giver" : key.startsWith("building_") ? "Building" : key.startsWith("dwelling_") ? "Dwelling" : key.startsWith("bank_") ? "Bank"
+const objectCategory = (key) => key.startsWith("gate") ? "Gate" : key === "shipyard" ? "Shipyard" : key.startsWith("water_") ? "Sea" : key.startsWith("mine_") ? "Mine" : key.startsWith("stat_") ? "Stat giver" : key.startsWith("building_") ? "Building" : key.startsWith("dwelling_") ? "Dwelling" : key.startsWith("bank_") ? "Bank"
   : key.startsWith("artifact_") ? "Artifact" : key.startsWith("monster_") ? "Monster" : "Treasure";
-const CATEGORY_COLORS = { Mine: "#ffffff", "Stat giver": "#38c0b0", Building: "#4f8fe0", Dwelling: "#f08a30", Bank: "#a0522d", Shipyard: "#1e90ff", Sea: "#40d0f0", Treasure: "#ffd84a", Artifact: "#d070ff", Monster: "#ff3030" };
-const BIG_CATEGORIES = ["Mine", "Stat giver", "Building", "Dwelling", "Bank", "Shipyard"]; // drawn larger in the preview
+const CATEGORY_COLORS = { Mine: "#ffffff", "Stat giver": "#38c0b0", Building: "#4f8fe0", Dwelling: "#f08a30", Bank: "#a0522d", Shipyard: "#1e90ff", Sea: "#40d0f0", Gate: "#c890ff", Treasure: "#ffd84a", Artifact: "#d070ff", Monster: "#ff3030" };
+const BIG_CATEGORIES = ["Mine", "Stat giver", "Building", "Dwelling", "Bank", "Shipyard", "Gate"]; // drawn larger in the preview
 
 // Index of the brush object under a pointer position (cell units), -1 when none
 function objectAt(c) {
@@ -150,6 +156,7 @@ function objectAt(c) {
   const reach = Math.max(7, Math.min(12, cellPx * 0.35)) / cellPx + 0.1;
   let best = -1, bestD = reach;
   (L.objects || []).forEach((o, i) => {
+    if (!shown(o)) return;
     const d = Math.hypot(o.x - c.fx, o.y - c.fy);
     if (d < bestD) { best = i; bestD = d; }
   });
@@ -176,6 +183,12 @@ const RELIEFS = [
   { id: "high", name: "High plateau", color: "#a8a8a8", mark: "▲▲", level: 3 },
 ];
 const reliefLevel = (id) => (RELIEFS.find((r) => r.id === id) || RELIEFS[1]).level;
+// Reliefs of the underground
+const UNDER_RELIEFS = [
+  { id: "rock", name: "Rock", color: "#2a2530", mark: "\u25a0" },
+  { id: "cave", name: "Cave floor", color: "#8a7a90", mark: "" },
+];
+const ROCK_COLOR = [44, 39, 50];
 
 function hatchPattern(ctx, px) {
   const s = Math.max(6, Math.round(px / 2));
@@ -197,17 +210,35 @@ function drawStart(ctx, x, y, player, r, selected) {
   ctx.fillText(String(player + 1), x, y + r * 0.05);
 }
 
+// Text in the middle of a canvas that has nothing to show
+function emptyCanvas(canvas, text) {
+  const ctx = canvas.getContext("2d"), side = fitCanvas(canvas);
+  ctx.fillStyle = "#1b181d"; ctx.fillRect(0, 0, side, side);
+  ctx.fillStyle = "#9a9aa3"; ctx.font = `${Math.max(12, Math.round(side / 30))}px Segoe UI, sans-serif`;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(text, side / 2, side / 2);
+}
+
 function drawLayout() {
   const canvas = $("layout"), ctx = canvas.getContext("2d");
+  const under = floor === 1;
+  if (under && !L.under) { emptyCanvas(canvas, "No underground: add one in the brush panel"); return; }
+  const F = under ? L.under : L; // the cells of the floor shown
   const side = fitCanvas(canvas), g = L.grid, px = side / g;
   const colors = Object.fromEntries(setup.biomes.map((b) => [b.id, b.color]));
+  // level of a cell, for the edges drawn between cells: cliffs and shores, or the walls of the caves
+  const levelOf = (i) => under ? (F.relief[i] === "cave" ? 0 : 1) : reliefLevel(F.relief[i]);
   const hatch = hatchPattern(ctx, px);
   for (let y = 0; y < g; y++)
     for (let x = 0; x < g; x++) {
       const i = y * g + x, sx = Math.floor(x * px), sy = Math.floor((g - 1 - y) * px);
       const w = Math.floor((x + 1) * px) - sx, h = Math.floor((g - y) * px) - sy;
-      ctx.fillStyle = colors[L.biomes[i]] || "#000";
+      ctx.fillStyle = colors[F.biomes[i]] || "#000";
       ctx.fillRect(sx, sy, w, h);
+      if (under) {
+        if (F.relief[i] !== "cave") { ctx.fillStyle = "rgba(16,12,20,0.8)"; ctx.fillRect(sx, sy, w, h); }
+        continue;
+      }
       const lv = reliefLevel(L.relief[i]);
       if (lv === 0) { ctx.fillStyle = L.relief[i] === "river" ? "rgba(56,138,200,0.85)" : "rgba(38,88,160,0.85)"; ctx.fillRect(sx, sy, w, h); }
       if (lv >= 2) { ctx.fillStyle = `rgba(255,255,255,${lv === 2 ? 0.22 : 0.42})`; ctx.fillRect(sx, sy, w, h); }
@@ -217,11 +248,11 @@ function drawLayout() {
   ctx.strokeStyle = "rgba(0,0,0,0.6)"; ctx.lineWidth = Math.max(1.5, px / 10); ctx.lineCap = "butt"; ctx.beginPath();
   for (let y = 0; y < g; y++)
     for (let x = 0; x < g; x++) {
-      const lv = reliefLevel(L.relief[y * g + x]);
-      if (x + 1 < g && reliefLevel(L.relief[y * g + x + 1]) !== lv) {
+      const lv = levelOf(y * g + x);
+      if (x + 1 < g && levelOf(y * g + x + 1) !== lv) {
         const ex = Math.floor((x + 1) * px); ctx.moveTo(ex, Math.floor((g - 1 - y) * px)); ctx.lineTo(ex, Math.floor((g - y) * px));
       }
-      if (y + 1 < g && reliefLevel(L.relief[(y + 1) * g + x]) !== lv) {
+      if (y + 1 < g && levelOf((y + 1) * g + x) !== lv) {
         const ey = Math.floor((g - 1 - y) * px); ctx.moveTo(Math.floor(x * px), ey); ctx.lineTo(Math.floor((x + 1) * px), ey);
       }
     }
@@ -241,7 +272,7 @@ function drawLayout() {
   const r = Math.max(7, Math.min(16, px * 0.45));
   const at = (p) => [(L.starts[p].x / g) * side, (1 - L.starts[p].y / g) * side];
   ctx.lineCap = "round";
-  for (const [a, b] of roadLinks()) {
+  for (const [a, b] of under ? [] : roadLinks()) {
     if (!L.starts[a - 1] || !L.starts[b - 1]) continue;
     ctx.setLineDash(roadMode() === "auto" ? [r * 0.6, r * 0.6] : []);
     for (const [w, color] of [[r * 0.55, "#0008"], [r * 0.3, "#decea0"]]) {
@@ -250,14 +281,16 @@ function drawLayout() {
     }
   }
   ctx.setLineDash([]);
-  if (mode === "road" && linkFrom >= 0 && hover && L.starts[linkFrom]) {
+  if (mode === "road" && !under && linkFrom >= 0 && hover && L.starts[linkFrom]) {
     ctx.lineWidth = r * 0.25; ctx.strokeStyle = "#fff";
     ctx.beginPath(); ctx.moveTo(...at(linkFrom)); ctx.lineTo((hover.fx / g) * side, (1 - hover.fy / g) * side); ctx.stroke();
   }
   const hot = mode === "object" && hover ? objectAt(hover) : -1;
-  (L.objects || []).forEach((o, i) => drawObjectMark(ctx, (o.x / g) * side, (1 - o.y / g) * side, o.kind, r * 0.6, i === hot));
+  (L.objects || []).forEach((o, i) => shown(o) && drawObjectMark(ctx, (o.x / g) * side, (1 - o.y / g) * side, o.kind, r * 0.6, i === hot));
+  ctx.globalAlpha = under ? 0.35 : 1; // the towns above, to find one's way underground
   L.starts.forEach((s, p) => drawStart(ctx, (s.x / g) * side, (1 - s.y / g) * side, p, r,
-    (mode === "start" && brush.start === p) || (mode === "road" && linkFrom === p)));
+    !under && ((mode === "start" && brush.start === p) || (mode === "road" && linkFrom === p))));
+  ctx.globalAlpha = 1;
 }
 
 function tileName(href) {
@@ -288,26 +321,29 @@ function tileColor(href) {
 
 const bytes = (b64) => Uint8Array.from(atob(b64 || ""), (c) => c.charCodeAt(0));
 
-let viewCache = null; // decoded current view
+let viewCache = null; // decoded current view, of the floor shown (null: that floor has none)
 function showView(v) {
   view = v;
-  viewCache = { dominant: bytes(v.dominant), height: bytes(v.height), levels: bytes(v.levels), ramps: bytes(v.ramps), decor: bytes(v.decor), colors: v.layers.map(tileColor) };
-  drawPreview();
+  const fv = floor === 1 ? v.under : v;
   $("legend").innerHTML = "";
-  v.layers.forEach((href, i) => {
+  if (!fv) { viewCache = null; drawPreview(); return; }
+  viewCache = { dominant: bytes(fv.dominant), height: bytes(fv.height), levels: bytes(fv.levels), ramps: bytes(fv.ramps), decor: bytes(fv.decor), colors: fv.layers.map(tileColor), under: floor === 1 };
+  drawPreview();
+  fv.layers.forEach((href, i) => {
     const li = document.createElement("li");
     li.innerHTML = `<span class="swatch" style="background:rgb(${viewCache.colors[i].join(",")})"></span><span class="name"></span>`;
     li.querySelector(".name").textContent = tileName(href);
     li.title = href;
     $("legend").append(li);
   });
-  const { levels, ramps } = viewCache;
+  const { levels, ramps, under } = viewCache;
   for (const [name, color, present] of [
     ["Water", "rgb(46,96,168)", levels.some((l) => l === 0)],
-    ["Cliff", "rgb(40,40,40)", levels.some((l) => l > 16)],
+    ["Cliff", "rgb(40,40,40)", !under && levels.some((l) => l > 16)],
+    ["Rock", `rgb(${ROCK_COLOR.join(",")})`, under && levels.some((l) => l > 16)],
     ["Ramp", `rgb(${RAMP_COLOR.join(",")})`, ramps.some((r) => r)],
     ["Obstacle", "rgb(40,52,30)", viewCache.decor.some((d) => d === 1)],
-    ...Object.entries(CATEGORY_COLORS).map(([cat, color]) => [cat, color, (v.objects || []).some((o) => objectCategory(o.key) === cat)]),
+    ...Object.entries(CATEGORY_COLORS).map(([cat, color]) => [cat, color, (v.objects || []).some((o) => floorOf(o) === floor && objectCategory(o.key) === cat)]),
   ]) {
     if (!present) continue;
     const li = document.createElement("li");
@@ -318,7 +354,8 @@ function showView(v) {
 
 function drawPreview() {
   if (!view) return;
-  const n = view.size + 1, { dominant, height, levels, ramps, decor, colors } = viewCache;
+  if (!viewCache) { emptyCanvas($("preview"), "No underground"); return; }
+  const n = view.size + 1, { dominant, height, levels, ramps, decor, colors, under } = viewCache;
   const img = new ImageData(n, n);
   const clampAt = (a, x, y) => a[Math.max(0, Math.min(n - 1, y)) * n + Math.max(0, Math.min(n - 1, x))];
   const hAt = (x, y) => clampAt(height, x, y);
@@ -331,9 +368,10 @@ function drawPreview() {
       let shade = 1 + ((hAt(x - 1, y) - hAt(x + 1, y)) + (hAt(x, y + 1) - hAt(x, y - 1))) * 0.1;
       if (hasLevels) {
         const lv = levels[i];
-        if (lv === 0) { c = [46, 96, 168]; shade = 1; }
+        if (under) c = lv > 16 ? ROCK_COLOR.map((v) => v * (0.85 + 0.3 * (lv - 16) / 16)) : c; // the walls by their slope (shade)
+        else if (lv === 0) { c = [46, 96, 168]; shade = 1; }
         else if (ramps[i]) c = c.map((v, k) => v * 0.4 + RAMP_COLOR[k] * 0.6);
-        else if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const o = clampAt(levels, x + dx, y + dy); return o > lv && o > 0 && !clampAt(ramps, x + dx, y + dy); }))
+        else if (!under && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const o = clampAt(levels, x + dx, y + dy); return o > lv && o > 0 && !clampAt(ramps, x + dx, y + dy); }))
           shade *= 0.35; // foot of a cliff
         shade *= 0.85 + 0.05 * Math.min(4, lv / 16); // higher levels a bit lighter
       }
@@ -353,6 +391,7 @@ function drawPreview() {
   ctx.drawImage(off, 0, 0, side, side);
   const k = side / view.size, r = Math.max(6, Math.min(14, k * 4));
   for (const o of view.objects || []) {
+    if (floorOf(o) !== floor) continue;
     const cat = objectCategory(o.key), s = Math.max(2, k * (BIG_CATEGORIES.includes(cat) ? 1.6 : 0.8));
     const x = (o.x + 0.5) * k, y = (view.size - o.y - 0.5) * k;
     ctx.fillStyle = cat === "Mine" ? (OBJECTS[o.key] || {}).color || "#fff" : CATEGORY_COLORS[cat];
@@ -361,7 +400,7 @@ function drawPreview() {
     if (cat === "Monster") ctx.arc(x, y, s, 0, Math.PI * 2); else ctx.rect(x - s, y - s, 2 * s, 2 * s);
     ctx.fill(); ctx.stroke();
   }
-  for (const t of view.towns || []) {
+  for (const t of under ? [] : view.towns || []) {
     const x = (t.x + 0.5) * k, y = (view.size - t.y - 0.5) * k;
     // entrance tile: (1, -5) turned counter-clockwise t.turns times
     let ex = 1, ey = -5;
@@ -388,14 +427,38 @@ function renderPalette() {
     return li;
   };
   const hint = (text) => { const li = document.createElement("li"); li.className = "hint"; li.textContent = text; ul.append(li); };
+  if (floor === 1 && !L.under) {
+    hint("The map has no underground. Add one, then paint its caves with the Relief brush and put subterranean gates down to them with the Objects brush.");
+    item("Add an underground (solid rock to dig caves in)", "#2a2530", false, () => {
+      remember();
+      L.under = { biomes: Array(L.grid * L.grid).fill(setup.underBiome), relief: Array(L.grid * L.grid).fill("rock") };
+      mode = "relief"; renderPalette(); changed();
+    }, "+");
+    return;
+  }
+  if (floor === 1 && (mode === "start" || mode === "road")) {
+    hint(mode === "start" ? "Towns stand on the surface: switch to it to move them." : "No roads underground.");
+    return;
+  }
   if (mode === "biome") {
     for (const b of setup.biomes) item(b.name, b.color, brush.biome === b.id, () => { brush.biome = b.id; renderPalette(); });
+  } else if (mode === "relief" && floor === 1) {
+    for (const r of UNDER_RELIEFS) item(r.name, r.color, brush.underRelief === r.id, () => { brush.underRelief = r.id; renderPalette(); }, r.mark);
+    hint("Heroes walk on the cave floor and go down through the subterranean gates (Objects brush); a cave no gate leads to stays empty. The content settings fill the caves too.");
+    item("Remove the underground", "#555", false, () => {
+      remember();
+      delete L.under;
+      if (L.objects) L.objects = L.objects.filter((o) => o.kind !== GATE && !floorOf(o));
+      if (L.objects && !L.objects.length) delete L.objects;
+      renderPalette(); changed();
+    }, "\u2715");
   } else if (mode === "relief") {
     for (const r of RELIEFS) item(r.name, r.color, brush.relief === r.id, () => { brush.relief = r.id; renderPalette(); }, r.mark);
     hint("Plateaus end in cliffs and get ramps by themselves. A town stands on the level of its cell, never in water; water and cliffs can cut roads.");
   } else if (mode === "object") {
     hint("Click the layout to place an object, click an object to remove it. It moves to the nearest tile where it fits; mines, the stronger buildings, chests and artifacts get a guard. The content settings add more by themselves.");
     for (const [group, list] of OBJECT_GROUPS) {
+      if (group === "Water" && floor === 1 || group === "Underground" && !L.under) continue; // no sea below, no gate without an underground
       const h = document.createElement("li"); h.className = "hint group"; h.textContent = group; ul.append(h);
       for (const [key, name, color, mark] of list) item(name, color, brush.object === key, () => { brush.object = key; renderPalette(); }, mark);
     }
@@ -497,14 +560,17 @@ function paintAt(c) {
     const s = L.starts[brush.start];
     if (s) { s.x = Math.floor(c.fx) + 0.5; s.y = Math.floor(c.fy) + 0.5; }
   } else {
-    const field = mode === "biome" ? L.biomes : L.relief;
-    for (const cell of brushCells(c)) field[cell.y * L.grid + cell.x] = brush[mode];
+    const F = floor === 1 ? L.under : L;
+    const field = mode === "biome" ? F.biomes : F.relief;
+    const value = mode === "relief" && floor === 1 ? brush.underRelief : brush[mode];
+    for (const cell of brushCells(c)) field[cell.y * L.grid + cell.x] = value;
   }
   drawLayout();
 }
 
 $("layout").addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
+  if (floor === 1 && (!L.under || mode === "start" || mode === "road")) return; // nothing to paint, or nothing of that below
   if (mode === "object") {
     const c = cellAt(e);
     if (!c.inside) return;
@@ -512,7 +578,11 @@ $("layout").addEventListener("pointerdown", (e) => {
     const i = objectAt(c);
     L.objects = L.objects || [];
     if (i >= 0) L.objects.splice(i, 1);
-    else L.objects.push({ kind: brush.object, x: Math.round(c.fx * 100) / 100, y: Math.round(c.fy * 100) / 100 });
+    else {
+      const o = { kind: brush.object, x: Math.round(c.fx * 100) / 100, y: Math.round(c.fy * 100) / 100 };
+      if (floor === 1 && o.kind !== GATE) o.floor = 1;
+      L.objects.push(o);
+    }
     if (!L.objects.length) delete L.objects;
     renderPalette(); changed();
     return;
@@ -535,9 +605,10 @@ $("layout").addEventListener("pointermove", (e) => {
   const c = cellAt(e);
   hover = c.inside ? c : null;
   if (painting) strokeTo(c); else drawLayout();
-  if (c.inside) {
-    const i = c.y * L.grid + c.x, b = setup.biomes.find((b) => b.id === L.biomes[i]);
-    status(`Cell ${c.x}, ${c.y} — tiles ${Math.floor(c.x * L.size / L.grid)}…${Math.floor((c.x + 1) * L.size / L.grid) - 1}, ${Math.floor(c.y * L.size / L.grid)}…${Math.floor((c.y + 1) * L.size / L.grid) - 1} — ${b ? b.name : L.biomes[i]}, ${L.relief[i]}`);
+  const F = floor === 1 ? L.under : L;
+  if (c.inside && F) {
+    const i = c.y * L.grid + c.x, b = setup.biomes.find((b) => b.id === F.biomes[i]);
+    status(`${floor === 1 ? "Underground cell" : "Cell"} ${c.x}, ${c.y} — tiles ${Math.floor(c.x * L.size / L.grid)}…${Math.floor((c.x + 1) * L.size / L.grid) - 1}, ${Math.floor(c.y * L.size / L.grid)}…${Math.floor((c.y + 1) * L.size / L.grid) - 1} — ${b ? b.name : F.biomes[i]}, ${F.relief[i]}`);
   }
 });
 const endPaint = () => {
@@ -552,6 +623,12 @@ $("layout").addEventListener("pointercancel", endPaint);
 $("layout").addEventListener("pointerleave", () => { hover = null; if (!painting) drawLayout(); });
 
 document.querySelectorAll("#modes button").forEach((b) => (b.onclick = () => { mode = b.dataset.mode; linkFrom = -1; renderPalette(); drawLayout(); }));
+document.querySelectorAll("#floors button").forEach((b) => (b.onclick = () => {
+  floor = Number(b.dataset.floor);
+  document.querySelectorAll("#floors button").forEach((o) => o.classList.toggle("on", o === b));
+  linkFrom = -1; renderPalette(); drawLayout();
+  if (view) showView(view);
+}));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && linkFrom >= 0) { linkFrom = -1; drawLayout(); } });
 document.querySelectorAll("#sizes button").forEach((b) => (b.onclick = () => {
   brushSize = Number(b.dataset.size);
@@ -580,6 +657,15 @@ $("grid").onchange = () => {
       const i = Math.floor((y * g0) / g) * g0 + Math.floor((x * g0) / g);
       biomes.push(L.biomes[i]); relief.push(L.relief[i]);
     }
+  if (L.under) {
+    const u = { biomes: [], relief: [] };
+    for (let y = 0; y < g; y++)
+      for (let x = 0; x < g; x++) {
+        const i = Math.floor((y * g0) / g) * g0 + Math.floor((x * g0) / g);
+        u.biomes.push(L.under.biomes[i]); u.relief.push(L.under.relief[i]);
+      }
+    L.under = u;
+  }
   L.starts = L.starts.map((s) => ({ x: (s.x * g) / g0, y: (s.y * g) / g0 }));
   if (L.objects) L.objects = L.objects.map((o) => ({ ...o, x: (o.x * g) / g0, y: (o.y * g) / g0 }));
   Object.assign(L, { grid: g, biomes, relief });
@@ -606,7 +692,7 @@ function renderGrounds() {
 $("random").onclick = () => {
   const players = +$("players").value;
   const o = { preset: $("preset").value, size: L.size, grid: L.grid, players, seed: Math.floor(Math.random() * 1e6),
-    biomes: Array.from({ length: players }, (_, p) => grounds[p] || "") };
+    biomes: Array.from({ length: players }, (_, p) => grounds[p] || ""), underground: $("underground").value };
   status("Generating a layout\u2026");
   app().RandomLayout(o).then((l) => {
     // keep the content settings and the road mode of the current layout
@@ -663,6 +749,7 @@ loadMaps().then(() => {
   $("preset").onchange = () => { $("preset").title = setup.presets.find((p) => p.id === $("preset").value).description; };
   $("preset").onchange();
   for (let n = 2; n <= setup.maxPlayers; n++) $("players").add(new Option(String(n), n));
+  for (const u of setup.undergrounds) { const opt = new Option(u.name, u.id); opt.title = u.description; $("underground").add(opt); }
   $("players").onchange = renderGrounds;
   renderGrounds();
   const saved = stored();

@@ -21,8 +21,12 @@ func Placeable(kind string) bool {
 			return true
 		}
 	}
-	return kind == "chest" || kind == "campfire" || kind == "shipyard"
+	return kind == "chest" || kind == "campfire" || kind == "shipyard" || kind == Gate
 }
+
+// Gate is the brush object of a pair of subterranean gates: the entrance on the surface, the exit
+// underground at about the same place (catalog gate_in and gate_out, linked by their GroupID).
+const Gate = "gate"
 
 // Map sizes of the game (side in tiles), smallest to largest.
 var Sizes = []int{72, 96, 136, 176, 216, 256, 320}
@@ -39,6 +43,27 @@ const (
 
 // Reliefs lists the reliefs, lowest first.
 var Reliefs = []string{Water, River, Flat, Hills, Plateau, High}
+
+// Reliefs of the underground.
+const (
+	Rock = "rock" // solid rock
+	Cave = "cave" // cave floor, where heroes walk
+)
+
+// UnderReliefs lists the reliefs of the underground.
+var UnderReliefs = []string{Rock, Cave}
+
+// Floors of a map.
+const (
+	Surface     = 0
+	Underground = 1
+)
+
+// Level is the underground of a map: a ground and a relief (rock or cave) per cell, like the surface.
+type Level struct {
+	Biomes []string `json:"biomes"`
+	Relief []string `json:"relief"`
+}
 
 // MaxPlayers is the number of player slots of a map.
 const MaxPlayers = 8
@@ -58,7 +83,8 @@ type Layout struct {
 	Seed    int64    `json:"seed"`
 	Biomes  []string `json:"biomes"`
 	Relief  []string `json:"relief"`
-	Starts  []Start  `json:"starts"`            // player i+1 starts at Starts[i]
+	Starts  []Start  `json:"starts"`            // player i+1 starts at Starts[i], always on the surface
+	Under   *Level   `json:"under,omitempty"`   // the underground, nil for none
 	Roads   string   `json:"roads,omitempty"`   // RoadsAuto (also ""), RoadsCustom or RoadsNone
 	Links   [][2]int `json:"links,omitempty"`   // custom roads: pairs of player numbers (1..8)
 	NoRoads bool     `json:"noRoads,omitempty"` // old form of Roads = RoadsNone, read only
@@ -79,9 +105,10 @@ type Layout struct {
 // Object is an object placed with the brush: a catalog key (mine_gold, chest, artifact_major, monster_5, ...)
 // at a position in cell units, like the starts. The generator moves it to the nearest tile where it fits.
 type Object struct {
-	Kind string  `json:"kind"`
-	X    float64 `json:"x"`
-	Y    float64 `json:"y"`
+	Kind  string  `json:"kind"`
+	X     float64 `json:"x"`
+	Y     float64 `json:"y"`
+	Floor int     `json:"floor,omitempty"` // Surface or Underground (a gate pair spans both)
 }
 
 // Content amounts.
@@ -174,9 +201,34 @@ func (l *Layout) Check() error {
 			return fmt.Errorf("%s: unknown amount %q", a.name, a.value)
 		}
 	}
+	if u := l.Under; u != nil {
+		if len(u.Biomes) != l.Grid*l.Grid || len(u.Relief) != l.Grid*l.Grid {
+			return fmt.Errorf("the underground has %d biome and %d relief cells, expected %d", len(u.Biomes), len(u.Relief), l.Grid*l.Grid)
+		}
+		for _, id := range u.Biomes {
+			if _, err := biome.ByID(id); err != nil {
+				return err
+			}
+		}
+		for _, r := range u.Relief {
+			if !slices.Contains(UnderReliefs, r) {
+				return fmt.Errorf("unknown underground relief %q", r)
+			}
+		}
+	}
 	for i, o := range l.Objects {
-		if _, ok := catalog.All.Objects[o.Kind]; !ok || !Placeable(o.Kind) {
+		if _, ok := catalog.All.Objects[o.Kind]; o.Kind != Gate && !ok || !Placeable(o.Kind) {
 			return fmt.Errorf("object %d: unknown kind %q", i+1, o.Kind)
+		}
+		switch {
+		case o.Floor != Surface && o.Floor != Underground:
+			return fmt.Errorf("object %d (%s): no floor %d", i+1, o.Kind, o.Floor)
+		case o.Floor == Underground && l.Under == nil:
+			return fmt.Errorf("object %d (%s) is underground, but the map has no underground", i+1, o.Kind)
+		case o.Kind == Gate && l.Under == nil:
+			return fmt.Errorf("object %d: a subterranean gate, but the map has no underground", i+1)
+		case o.Floor == Underground && strings.HasPrefix(o.Kind, "water_") || o.Floor == Underground && o.Kind == "shipyard":
+			return fmt.Errorf("object %d (%s): no sea underground", i+1, o.Kind)
 		}
 		if o.X < 0 || o.Y < 0 || o.X > float64(l.Grid) || o.Y > float64(l.Grid) {
 			return fmt.Errorf("object %d (%s) is outside the grid", i+1, o.Kind)
@@ -195,6 +247,18 @@ func (l *Layout) Check() error {
 	}
 	return nil
 }
+
+// NewUnder makes an underground of solid rock in the subterranean ground.
+func NewUnder(grid int) *Level {
+	u := &Level{Biomes: make([]string, grid*grid), Relief: make([]string, grid*grid)}
+	for i := range u.Biomes {
+		u.Biomes[i], u.Relief[i] = UnderBiome, Rock
+	}
+	return u
+}
+
+// UnderBiome is the default ground of the underground.
+const UnderBiome = "subterrain"
 
 // Parse reads a layout saved as JSON and checks it.
 func Parse(data []byte) (*Layout, error) {

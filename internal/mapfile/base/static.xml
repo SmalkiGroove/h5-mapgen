@@ -6,7 +6,7 @@
 					<z>0</z>
 				</Pos>
 				<Rot>{{ROT}}</Rot>
-				<Floor>0</Floor>
+				<Floor>{{FLOOR}}</Floor>
 				<Name/>
 				<CombatScript/>
 				<pointLights/>
